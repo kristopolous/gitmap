@@ -600,7 +600,6 @@ function template(): string {
   .hg-row.sel{background:#eaf7ee}
   .hg-row.sel .hg-label{color:var(--accent);font-weight:600;background:#eaf7ee}
   .hcell{height:18px;border-radius:3px;background:#ebedf0;cursor:pointer}
-  .hcell.peak{box-shadow:inset 0 -3px 0 rgba(255,255,255,.95)}
 
   /* bars */
   .charts{display:flex;gap:40px;flex-wrap:wrap}
@@ -900,7 +899,7 @@ function renderGrid(days) {
     const cells = el("div", "hg-cells", row);
     for (let h = 0; h < 24; h++) {
       const c = rec.hours[h];
-      const cell = el("div", "hcell" + (h === rec.peak && c > 0 ? " peak" : ""), cells);
+      const cell = el("div", "hcell", cells);
       cell.style.background = heat(c);
       bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${String(h).padStart(2,"0")}:00–${String((h+1)%24).padStart(2,"0")}:00 · ${c} commit${c===1?"":"s"}`);
     }
