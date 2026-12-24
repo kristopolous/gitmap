@@ -40,8 +40,9 @@ want pretty paths; without it the `?url=` form still works).
 
 ## What you get
 
-- **Stats cards**: commits, active days, active hours, hours per active
-  day, busiest day, peak hour, commits per day
+- **Stats cards**: commits, committers (distinct author emails, for the
+  selected period), active days, active hours, hours per active day,
+  busiest day, peak hour, commits per day
 - **Contribution calendar**: one square per day, darker = more commits;
   click a day to jump to its hour-by-hour row
 - **Hour-by-hour heatmap**: one row per day, one column per hour

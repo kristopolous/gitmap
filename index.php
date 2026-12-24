@@ -216,13 +216,13 @@ function tidy_err(string $err): string {
     return $cut . '…';
 }
 
-/** Clone (blobless), read the log, aggregate. Returns ['dates'=>[], 'cells'=>[]]. */
+/** Clone (blobless), read the log, aggregate. Returns dates, cells, and distinct-author counts. */
 function fetch_chart_data(string $url): array {
     if (CACHE_TTL > 0) {
         $cf = cache_path($url);
         if ($cf !== null && is_file($cf) && filemtime($cf) > time() - CACHE_TTL) {
             $c = json_decode((string)@file_get_contents($cf), true);
-            if (is_array($c) && isset($c['dates'], $c['cells'])) return $c;
+            if (is_array($c) && isset($c['dates'], $c['cells'], $c['authors'], $c['authorsAll'])) return $c;
         }
     }
 
@@ -242,7 +242,7 @@ function fetch_chart_data(string $url): array {
         }
 
         [$code, $log, $err2] = run(['git', '-C', $tmp, 'log',
-                                    '--pretty=format:%ad', '--date=format:%Y-%m-%d %H'], LOG_TIMEOUT);
+                                    '--pretty=format:%ad|%ae', '--date=format:%Y-%m-%d %H'], LOG_TIMEOUT);
         if ($code !== 0) {
             throw new RuntimeException(str_contains($err2, 'any commits')
                 ? 'That repository has no commits.'
@@ -261,17 +261,24 @@ function fetch_chart_data(string $url): array {
     return $data;
 }
 
-/** Parse "YYYY-MM-DD HH" lines into contiguous day list + [dayIdx, hour, count] cells. */
+/** Parse "YYYY-MM-DD HH|email" lines into a contiguous day list, [dayIdx, hour, count] cells, and distinct author counts. */
 function aggregate_log(string $log): array {
-    $counts = []; $dates = [];
+    $counts = []; $dates = []; $authorsY = []; $authorsAll = [];
     foreach (preg_split('/\R/', trim($log)) ?: [] as $line) {
         if ($line === '') continue;
-        $sp = strrpos($line, ' ');
+        $bar = strpos($line, '|');
+        $who = $bar === false ? '' : strtolower(substr($line, $bar + 1));
+        $rest = $bar === false ? $line : substr($line, 0, $bar);
+        $sp = strrpos($rest, ' ');
         if ($sp === false) continue;
-        $d = substr($line, 0, $sp);
-        $h = (int)substr($line, $sp + 1);
+        $d = substr($rest, 0, $sp);
+        $h = (int)substr($rest, $sp + 1);
         $counts[$d . '|' . $h] = ($counts[$d . '|' . $h] ?? 0) + 1;
         $dates[$d] = true;
+        if ($who !== '') {
+            $authorsY[substr($d, 0, 4)][$who] = true;
+            $authorsAll[$who] = true;
+        }
     }
     if (!$counts) throw new RuntimeException('That repository has no commits.');
 
@@ -296,19 +303,24 @@ function aggregate_log(string $log): array {
     }
     usort($cells, fn($a, $b) => $a[0] <=> $b[0] ?: $a[1] <=> $b[1]);
 
-    return ['dates' => $all, 'cells' => $cells];
+    $authByYear = [];
+    foreach ($authorsY as $y => $set) $authByYear[(string)$y] = count($set);
+
+    return ['dates' => $all, 'cells' => $cells,
+            'authors' => $authByYear, 'authorsAll' => count($authorsAll)];
 }
 // ------------------------------------------------------------------ pages
 
 function chart_page(array $data, string $label, string $url): string {
     return str_replace(
-        ['__TITLE__', '__REPO__', '__GRIDMAX__', '__DATES__', '__CELLS__', '__OGDESC__', '__OGURL__', '__BASE__'],
+        ['__TITLE__', '__REPO__', '__GRIDMAX__', '__DATES__', '__CELLS__', '__AUTHORS__', '__OGDESC__', '__OGURL__', '__BASE__'],
         [
             e($label),
             json_encode($label, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
             (string)GRID_MAX_DAYS,
             json_encode(array_values($data['dates'])),
             json_encode(array_values($data['cells'])),
+            json_encode(['all' => (int)($data['authorsAll'] ?? 0), 'years' => (object)($data['authors'] ?? [])]),
             e(og_description($data)),
             e(pretty_url($url)),
             e(base_url()),
@@ -659,6 +671,7 @@ const DATES = __DATES__;   // every day in range, ISO strings
 const CELLS = __CELLS__;   // [dateIndex, hour, count]
 const REPO = __REPO__;
 const GRID_MAX_DAYS = __GRIDMAX__;
+const AUTHORS = __AUTHORS__;   // {all: N, years: {YYYY: N}} distinct author emails
 
 // ---------- data prep ----------
 const yearOf = iso => iso.slice(0, 4);
@@ -737,6 +750,8 @@ function renderYearBar() {
     const b = el("button", "yr" + (yearSel === val ? " on" : ""), bar);
     b.type = "button";
     b.textContent = `${label} · ${count.toLocaleString()}`;
+    const people = val === null ? (AUTHORS.all || 0) : ((AUTHORS.years && AUTHORS.years[val]) || 0);
+    b.title = `${count.toLocaleString()} commits by ${people.toLocaleString()} committer${people === 1 ? "" : "s"}`;
     b.addEventListener("click", () => {
       if (yearSel === val) return;
       yearSel = val;
@@ -784,8 +799,10 @@ function renderStats(days) {
   const busiest = days.reduce((a, b) => (b.total > a.total ? b : a));
   const peakIdx = hourTotals.indexOf(Math.max(...hourTotals));
   const busiestDow = DAYS[days.reduce((a, b) => (b.hours.filter(h => h > 0).length > a.hours.filter(h => h > 0).length ? b : a)).dow];
+  const committers = yearSel === null ? (AUTHORS.all || 0) : ((AUTHORS.years && AUTHORS.years[yearSel]) || 0);
   const stats = [
     [total.toLocaleString(), "commits", ""],
+    [committers.toLocaleString(), "committers", ""],
     [`${actDays} / ${days.length}`, "active days", ""],
     [actHours.toLocaleString(), "active hours", `${(actHours / (days.length * 24) * 100).toFixed(1)}% of all hours`],
     [actDays ? (actHours / actDays).toFixed(1) : "0.0", "hours per active day", `${busiestDow} max`],
