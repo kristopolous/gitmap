@@ -379,8 +379,8 @@ function form_page(?string $error): string {
     <button type="submit">Chart it</button>
   </form>
   <p class="examples"><span class="lbl">Try an example:</span>
-    <a class="ex" href="__BASE__/github.com/pydantic/pydantic">pydantic</a>
-    <a class="ex" href="__BASE__/github.com/day50-dev/saseo">saseo</a>
+    <a class="ex" href="__BASE__/github.com/pydantic/pydantic">Pydantic</a>
+    <a class="ex" href="__BASE__/github.com/day50-dev/saseo">Saseo</a>
     <a class="ex" href="__BASE__/github.com/signalapp/Signal-Android">Signal</a></p>
   <script>
   // http(s) URLs go to the pretty path (/gitmap/github.com/owner/repo) instead of
