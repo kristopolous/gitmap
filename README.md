@@ -47,10 +47,15 @@ want pretty paths; without it the `?url=` form still works).
 - **Hour-by-hour heatmap**: one row per day, one column per hour
   (author-local time); a white ring marks each day's busiest hour
 - **Totals**: commits by hour of day and by weekday
+- **Year chips**: repos spanning multiple years get a year switcher with
+  per-year commit counts; the stats, calendar, and charts all follow the
+  selection, and the chosen year is kept in the URL hash so shares reopen
+  on it
 
-Long histories are handled gracefully: the calendar scrolls horizontally and
-the hour grid renders the most recent 1,500 days (stats still cover
-everything).
+Long histories are handled gracefully: year chips split the view by year,
+the calendar scrolls horizontally, and the "All" hour grid renders the most
+recent 1,500 days (stats still cover everything). Histories longer than that
+open on the most recent year by default.
 
 ## Configuration
 

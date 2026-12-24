@@ -543,7 +543,14 @@ function template(): string {
   .stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:40px}
   .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 16px;min-width:150px}
   .card .v{font-size:20px;font-weight:700}
-  .card .k{font-size:12px;color:var(--muted)}
+  .card .k{font-size:12px;color:var(--muted);white-space:nowrap}
+  .card .d{font-size:10px;color:var(--muted);margin-top:2px}
+  .years{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 16px}
+  .years[hidden]{display:none}
+  .yr{padding:4px 11px;border:1px solid var(--border);border-radius:999px;background:var(--card);
+      color:var(--muted);font-size:12px;font-weight:600;font-family:inherit;cursor:pointer}
+  .yr:hover{border-color:var(--accent);color:var(--accent)}
+  .yr.on{background:var(--accent);border-color:var(--accent);color:#fff}
   section{margin-bottom:48px}
   h2{font-size:16px;margin:0 0 4px}
   .hint{color:var(--muted);font-size:13px;margin:0 0 14px}
@@ -562,14 +569,16 @@ function template(): string {
   .legend .cell{cursor:default}
 
   /* hour grid */
-  .hg-head,.hg-row{display:flex;align-items:center;gap:10px}
-  .hg-label{width:92px;flex:none;font-size:11px;color:var(--muted);text-align:right;padding-right:2px}
+  #hourGrid{overflow-x:auto;padding-bottom:4px}
+  .hg-head,.hg-row{display:flex;align-items:center;gap:10px;min-width:560px}
+  .hg-label{width:92px;flex:none;font-size:11px;color:var(--muted);text-align:right;padding-right:2px;
+            position:sticky;left:0;background:#fff;z-index:1}
   .hg-cells{flex:1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
   .hg-head .hg-cells{margin-bottom:4px}
   .hg-head span{font-size:9px;color:var(--muted);text-align:center}
   .hg-row{margin-bottom:2px;border-radius:6px;padding:1px 0}
   .hg-row.sel{background:#eaf7ee}
-  .hg-row.sel .hg-label{color:var(--accent);font-weight:600}
+  .hg-row.sel .hg-label{color:var(--accent);font-weight:600;background:#eaf7ee}
   .hcell{height:18px;border-radius:3px;background:#ebedf0;cursor:pointer}
   .hcell.peak{box-shadow:inset 0 0 0 2px rgba(255,255,255,.95)}
 
@@ -588,6 +597,12 @@ function template(): string {
        font-size:12px;pointer-events:none;opacity:0;transition:opacity .08s;white-space:nowrap;line-height:1.5}
   footer{color:var(--muted);font-size:12px;border-top:1px solid var(--border);padding-top:12px}
   footer a{color:var(--accent)}
+  @media(max-width:640px){
+    .hg-label{width:74px;font-size:10px}
+    .hg-head,.hg-row{min-width:520px}
+    .chart-hour,.chart-dow{min-width:100%}
+    .card{min-width:calc(50% - 6px)}
+  }
 </style>
 </head>
 <body>
@@ -598,6 +613,7 @@ function template(): string {
   </header>
   <h1>__TITLE__</h1>
   <p class="sub" id="sub"></p>
+  <div class="years" id="years" hidden></div>
   <div class="stats" id="stats"></div>
 
   <section>
@@ -642,7 +658,8 @@ const REPO = __REPO__;
 const GRID_MAX_DAYS = __GRIDMAX__;
 
 // ---------- data prep ----------
-const byDate = DATES.map((iso, i) => ({ iso, i, total: 0, hours: new Array(24).fill(0), peak: -1 }));
+const yearOf = iso => iso.slice(0, 4);
+const byDate = DATES.map((iso, i) => ({ iso, i, year: yearOf(iso), total: 0, hours: new Array(24).fill(0), peak: -1 }));
 for (const [di, h, c] of CELLS) { const d = byDate[di]; d.total += c; d.hours[h] += c; }
 let maxCell = 1;
 byDate.forEach(d => {
@@ -650,16 +667,13 @@ byDate.forEach(d => {
   d.hours.forEach((v, h) => { if (v > m) { m = v; d.peak = h; } });
   if (m > maxCell) maxCell = m;
 });
-const hourTotals = new Array(24).fill(0);
-const dowTotals = new Array(7).fill(0);
 byDate.forEach(d => {
   const dow = (new Date(+d.iso.slice(0,4), +d.iso.slice(5,7)-1, +d.iso.slice(8,10))).getDay(); // 0=Sun
   d.dow = (dow + 6) % 7; // 0=Mon
-  dowTotals[d.dow] += d.total;
-  d.hours.forEach((v, h) => hourTotals[h] += v);
 });
-const totalCommits = CELLS.reduce((s, c) => s + c[2], 0);
-const activeDays = byDate.filter(d => d.total > 0).length;
+const DI_OF = new Map();
+DATES.forEach((iso, i) => DI_OF.set(iso, i));
+const totalAll = CELLS.reduce((s, c) => s + c[2], 0);
 
 // ---------- helpers ----------
 const $ = id => document.getElementById(id);
@@ -699,8 +713,46 @@ function bindTip(node, htmlFn) {
   node.addEventListener("mouseleave", hideTip);
 }
 
-// ---------- stats cards ----------
-$("sub").textContent = `${fmtShort(parseISO(DATES[0]))} – ${fmtShort(parseISO(DATES[DATES.length-1]))}, ${DATES[0].slice(0,4)} · local time`;
+// ---------- year tabs ----------
+const yearTotals = {};
+byDate.forEach(d => { yearTotals[d.year] = (yearTotals[d.year] || 0) + d.total; });
+const YEARS = Object.keys(yearTotals).sort();
+let yearSel = null;
+if (YEARS.length > 1 && DATES.length > GRID_MAX_DAYS) yearSel = YEARS[YEARS.length - 1];
+if (YEARS.includes(location.hash.slice(1))) yearSel = location.hash.slice(1);
+
+function selectedDays() {
+  return yearSel === null ? byDate : byDate.filter(d => d.year === yearSel);
+}
+
+function renderYearBar() {
+  const bar = $("years");
+  if (YEARS.length < 2) { bar.hidden = true; return; }
+  bar.hidden = false;
+  bar.textContent = "";
+  const mk = (label, val, count) => {
+    const b = el("button", "yr" + (yearSel === val ? " on" : ""), bar);
+    b.type = "button";
+    b.textContent = `${label} · ${count.toLocaleString()}`;
+    b.addEventListener("click", () => {
+      if (yearSel === val) return;
+      yearSel = val;
+      try { history.replaceState(null, "", val ? "#" + val : location.pathname); } catch (e) {}
+      renderAll();
+    });
+  };
+  mk("All", null, totalAll);
+  YEARS.forEach(y => mk(y, y, yearTotals[y]));
+}
+
+// ---------- sub line ----------
+function renderSub(days) {
+  const first = days[0].iso, last = days[days.length - 1].iso;
+  const fy = first.slice(0, 4), ly = last.slice(0, 4);
+  $("sub").textContent = (fy === ly
+    ? `${fmtShort(parseISO(first))} – ${fmtShort(parseISO(last))}, ${fy}`
+    : `${fmtShort(parseISO(first))}, ${fy} – ${fmtShort(parseISO(last))}, ${ly}`) + " · local time";
+}
 
 // ---------- share ----------
 $("shareBtn").addEventListener("click", async function () {
@@ -717,56 +769,71 @@ $("shareBtn").addEventListener("click", async function () {
     window.prompt("Copy this link:", location.href);
   }
 });
-const busiest = byDate.reduce((a, b) => (b.total > a.total ? b : a));
-const peakHourIdx = hourTotals.indexOf(Math.max(...hourTotals));
-const activeHours = CELLS.length; // each entry is a distinct (day, hour) with ≥1 commit
-const stats = [
-  [totalCommits.toLocaleString(), "commits"],
-  [`${activeDays} / ${DATES.length}`, "active days"],
-  [activeHours.toLocaleString(), `active hours · ${(activeHours / (DATES.length * 24) * 100).toFixed(1)}% of all`],
-  [(activeHours / activeDays).toFixed(1), `hours per active day · ${DAYS[byDate.reduce((a,b)=>(b.hours.filter(h=>h>0).length>a.hours.filter(h=>h>0).length?b:a)).dow]} max`],
-  [fmtShort(parseISO(busiest.iso)) + " (" + DAYS[busiest.dow] + ")", `busiest day · ${busiest.total}`],
-  [String(peakHourIdx).padStart(2,"0") + ":00", `peak hour · ${hourTotals[peakHourIdx]} commits`],
-  [(totalCommits / DATES.length).toFixed(1), "commits per day"],
-];
-for (const [v, k] of stats) {
-  const c = el("div", "card", $("stats"));
-  el("div", "v", c).textContent = v;
-  el("div", "k", c).textContent = k;
+// ---------- stats cards ----------
+function renderStats(days) {
+  const box = $("stats");
+  box.textContent = "";
+  const total = days.reduce((s, d) => s + d.total, 0);
+  const actDays = days.filter(d => d.total > 0).length;
+  const hourTotals = new Array(24).fill(0);
+  days.forEach(d => d.hours.forEach((v, h) => { hourTotals[h] += v; }));
+  const actHours = days.reduce((s, d) => s + d.hours.filter(v => v > 0).length, 0);
+  const busiest = days.reduce((a, b) => (b.total > a.total ? b : a));
+  const peakIdx = hourTotals.indexOf(Math.max(...hourTotals));
+  const busiestDow = DAYS[days.reduce((a, b) => (b.hours.filter(h => h > 0).length > a.hours.filter(h => h > 0).length ? b : a)).dow];
+  const stats = [
+    [total.toLocaleString(), "commits", ""],
+    [`${actDays} / ${days.length}`, "active days", ""],
+    [actHours.toLocaleString(), "active hours", `${(actHours / (days.length * 24) * 100).toFixed(1)}% of all hours`],
+    [actDays ? (actHours / actDays).toFixed(1) : "0.0", "hours per active day", `${busiestDow} max`],
+    [fmtShort(parseISO(busiest.iso)) + " (" + DAYS[busiest.dow] + ")", "busiest day", `${busiest.total} commits`],
+    [String(peakIdx).padStart(2, "0") + ":00", "peak hour", `${hourTotals[peakIdx]} commits`],
+    [(total / days.length).toFixed(1), "commits per day", ""],
+  ];
+  for (const [v, k, det] of stats) {
+    const c = el("div", "card", box);
+    el("div", "v", c).textContent = v;
+    el("div", "k", c).textContent = k;
+    if (det) el("div", "d", c).textContent = det;
+  }
 }
 
 // ---------- calendar ----------
-const minD = parseISO(DATES[0]), maxD = parseISO(DATES[DATES.length-1]);
-const gridStart = new Date(minD); gridStart.setDate(gridStart.getDate() - ((gridStart.getDay()+6)%7)); // Monday
-const nWeeks = Math.floor((maxD - gridStart) / 86400000 / 7) + 1;
-let prevMonth = -1;
-for (let w = 0; w < nWeeks; w++) {
-  const col = el("div", "week", $("calWeeks"));
-  const mon = new Date(gridStart); mon.setDate(mon.getDate() + w * 7);
-  const mlabel = el("span", "month", col);
-  if (mon.getMonth() !== prevMonth) { mlabel.textContent = MONTHS[mon.getMonth()]; prevMonth = mon.getMonth(); }
-  for (let dow = 0; dow < 7; dow++) {
-    const d = new Date(gridStart); d.setDate(d.getDate() + w * 7 + dow);
-    const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-    const di = DATES.indexOf(iso);
-    const cell = el("div", "cell" + (di < 0 ? " empty" : ""), col);
-    if (di >= 0) {
-      const rec = byDate[di];
-      cell.style.background = heat(rec.total);
-      bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${rec.total} commit${rec.total===1?"":"s"}` +
-        (rec.total ? `<br>busiest hour: ${String(rec.peak).padStart(2,"0")}:00` : ""));
-      cell.addEventListener("click", () => selectDay(di, cell));
+function renderCalendar(days) {
+  const box = $("calWeeks");
+  box.textContent = "";
+  const inSel = iso => yearSel === null || yearOf(iso) === yearSel;
+  const isoStr = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  const minD = parseISO(days[0].iso), maxD = parseISO(days[days.length - 1].iso);
+  const gridStart = new Date(minD); gridStart.setDate(gridStart.getDate() - ((gridStart.getDay()+6)%7)); // Monday
+  const nWeeks = Math.floor((maxD - gridStart) / 86400000 / 7) + 1;
+  let prevMonth = -1;
+  for (let w = 0; w < nWeeks; w++) {
+    const col = el("div", "week", box);
+    const wk = [];
+    for (let dow = 0; dow < 7; dow++) {
+      const d = new Date(gridStart); d.setDate(d.getDate() + w * 7 + dow);
+      wk.push(d);
+    }
+    const mlabel = el("span", "month", col);
+    const firstIn = wk.find(d => inSel(isoStr(d)));
+    if (firstIn && firstIn.getMonth() !== prevMonth) { mlabel.textContent = MONTHS[firstIn.getMonth()]; prevMonth = firstIn.getMonth(); }
+    for (const d of wk) {
+      const iso = isoStr(d);
+      const di = inSel(iso) && DI_OF.has(iso) ? DI_OF.get(iso) : -1;
+      const cell = el("div", "cell" + (di < 0 ? " empty" : ""), col);
+      if (di >= 0) {
+        const rec = byDate[di];
+        cell.style.background = heat(rec.total);
+        bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${rec.total} commit${rec.total===1?"":"s"}` +
+          (rec.total ? `<br>busiest hour: ${String(rec.peak).padStart(2,"0")}:00` : ""));
+        cell.addEventListener("click", () => selectDay(di, cell));
+      }
     }
   }
 }
 
 // ---------- hour grid ----------
-const hg = $("hourGrid");
-const head = el("div", "hg-head", hg);
-el("span", "hg-label", head);
-const hcells = el("div", "hg-cells", head);
-for (let h = 0; h < 24; h++) { const s = el("span", "", hcells); s.textContent = String(h).padStart(2, "0"); }
-
 let selectedRow = null, selectedCell = null;
 function selectDay(di, calCell) {
   const row = document.getElementById("hgrow-" + di);
@@ -781,52 +848,87 @@ function selectDay(di, calCell) {
   row.scrollIntoView({ block: "center", behavior: "smooth" });
 }
 
-let gridDays = byDate;
-if (DATES.length > GRID_MAX_DAYS) {
-  gridDays = byDate.slice(-GRID_MAX_DAYS);
+function renderGrid(days) {
+  const hg = $("hourGrid");
+  hg.textContent = "";
+  selectedRow = null;
+  selectedCell = null;
+  const head = el("div", "hg-head", hg);
+  el("span", "hg-label", head);
+  const hcells = el("div", "hg-cells", head);
+  for (let h = 0; h < 24; h++) { const s = el("span", "", hcells); s.textContent = String(h).padStart(2, "0"); }
+
   const note = $("hgNote");
-  note.hidden = false;
-  note.textContent = `Showing the most recent ${GRID_MAX_DAYS} of ${DATES.length} days. Stats above cover everything.`;
+  if (yearSel === null && days.length > GRID_MAX_DAYS) {
+    days = days.slice(-GRID_MAX_DAYS);
+    note.hidden = false;
+    note.textContent = `Showing the most recent ${GRID_MAX_DAYS} of ${DATES.length} days. Stats above cover everything.`;
+  } else {
+    note.hidden = true;
+  }
+
+  days.forEach(rec => {
+    const d = parseISO(rec.iso);
+    const row = el("div", "hg-row", hg);
+    row.id = "hgrow-" + rec.i;
+    el("span", "hg-label", row).textContent = `${fmtShort(d)} · ${DAYS[rec.dow]}`;
+    const cells = el("div", "hg-cells", row);
+    for (let h = 0; h < 24; h++) {
+      const c = rec.hours[h];
+      const cell = el("div", "hcell" + (h === rec.peak && c > 0 ? " peak" : ""), cells);
+      cell.style.background = heat(c);
+      bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${String(h).padStart(2,"0")}:00–${String((h+1)%24).padStart(2,"0")}:00 · ${c} commit${c===1?"":"s"}`);
+    }
+  });
 }
 
-gridDays.forEach(rec => {
-  const d = parseISO(rec.iso);
-  const row = el("div", "hg-row", hg);
-  row.id = "hgrow-" + rec.i;
-  el("span", "hg-label", row).textContent = `${fmtShort(d)} · ${DAYS[rec.dow]}`;
-  const cells = el("div", "hg-cells", row);
-  for (let h = 0; h < 24; h++) {
-    const c = rec.hours[h];
-    const cell = el("div", "hcell" + (h === rec.peak && c > 0 ? " peak" : ""), cells);
-    cell.style.background = heat(c);
-    bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${String(h).padStart(2,"0")}:00–${String((h+1)%24).padStart(2,"0")}:00 · ${c} commit${c===1?"":"s"}`);
-  }
-});
-
 // ---------- bar charts ----------
-function drawBars(container, xcontainer, values, labels, labelEvery) {
-  const max = Math.max(...values);
+const hourLabels = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, "0"));
+const dowVals = el("div", "xlabels", null);
+dowVals.style.marginBottom = "-2px";
+$("dowBars").before(dowVals);
+
+function drawBars(container, xcontainer, values, labels, labelEvery, total) {
+  const max = Math.max(1, ...values);
   values.forEach((v, i) => {
     const bar = el("div", "bar", container);
     bar.style.height = Math.max(1, (v / max) * 100) + "%";
     bar.style.background = heat(v);
-    bindTip(bar, () => `<b>${labels[i]}</b><br>${v} commit${v===1?"":"s"} (${(v/totalCommits*100).toFixed(1)}%)`);
+    bindTip(bar, () => `<b>${labels[i]}</b><br>${v} commit${v===1?"":"s"} (${total ? (v / total * 100).toFixed(1) : "0.0"}%)`);
   });
   values.forEach((_, i) => {
     const s = el("span", "", xcontainer);
     s.textContent = (i % labelEvery === 0) ? labels[i] : "";
   });
 }
-const hourLabels = hourTotals.map((_, h) => String(h).padStart(2, "0"));
-drawBars($("hourBars"), $("hourX"), hourTotals, hourLabels, 3);
 
-const dowLabels = DAYS;
-drawBars($("dowBars"), $("dowX"), dowTotals, dowLabels, 1);
-// add counts above each weekday bar via a second pass (simple: prepend value row)
-const valRow = el("div", "xlabels", null);
-valRow.style.marginBottom = "-2px";
-dowTotals.forEach(v => { const s = el("span", "", valRow); s.textContent = v; s.style.fontWeight = "600"; s.style.color = "#1f2328"; });
-$("dowBars").before(valRow);
+function renderBars(days) {
+  const hourTotals = new Array(24).fill(0);
+  const dowTotals = new Array(7).fill(0);
+  const total = days.reduce((s, d) => s + d.total, 0);
+  days.forEach(d => {
+    d.hours.forEach((v, h) => { hourTotals[h] += v; });
+    dowTotals[d.dow] += d.total;
+  });
+  const hb = $("hourBars"), hx = $("hourX"), db = $("dowBars"), dx = $("dowX");
+  hb.textContent = ""; hx.textContent = ""; db.textContent = ""; dx.textContent = "";
+  dowVals.textContent = "";
+  drawBars(hb, hx, hourTotals, hourLabels, 3, total);
+  drawBars(db, dx, dowTotals, DAYS, 1, total);
+  dowTotals.forEach(v => { const s = el("span", "", dowVals); s.textContent = v; s.style.fontWeight = "600"; s.style.color = "#1f2328"; });
+}
+
+// ---------- go ----------
+function renderAll() {
+  const days = selectedDays();
+  renderYearBar();
+  renderSub(days);
+  renderStats(days);
+  renderCalendar(days);
+  renderGrid(days);
+  renderBars(days);
+}
+renderAll();
 </script>
 </body>
 </html>
