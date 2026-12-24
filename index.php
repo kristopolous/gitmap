@@ -361,7 +361,10 @@ function form_page(?string $error): string {
   button:hover{filter:brightness(1.12)}
   a{color:var(--accent)}
   .err{background:#ffebe9;border:1px solid rgba(255,129,130,.4);color:#cf222e;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:18px;line-height:1.5}
-  .try{color:var(--muted);font-size:13px;margin:16px 0 0}
+  .examples{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:18px 0 0}
+  .examples .lbl{font-size:13px;color:var(--muted);font-weight:600}
+  .ex{display:inline-block;padding:8px 14px;border:1px solid var(--accent);border-radius:999px;background:#eaf7ee;color:var(--accent);font-size:13px;font-weight:600;text-decoration:none}
+  .ex:hover{background:var(--accent);color:#fff}
   .note{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.65}
   code{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:11px}
 </style>
@@ -375,7 +378,9 @@ function form_page(?string $error): string {
     <input type="text" name="url" placeholder="github.com/owner/repo" required autofocus>
     <button type="submit">Chart it</button>
   </form>
-  <p class="try">No repo handy? Try <a href="__BASE__/github.com/day50-dev/saseo">github.com/day50-dev/saseo</a></p>
+  <p class="examples"><span class="lbl">Try an example:</span>
+    <a class="ex" href="__BASE__/github.com/day50-dev/saseo">github.com/day50-dev/saseo</a>
+    <a class="ex" href="__BASE__/github.com/pydantic/pydantic">github.com/pydantic/pydantic</a></p>
   <script>
   // http(s) URLs go to the pretty path (/gitmap/github.com/owner/repo) instead of
   // an encoded ?url=. Anything else (git@, ssh://, git://) uses the plain GET form.
@@ -595,7 +600,7 @@ function template(): string {
   .hg-row.sel{background:#eaf7ee}
   .hg-row.sel .hg-label{color:var(--accent);font-weight:600;background:#eaf7ee}
   .hcell{height:18px;border-radius:3px;background:#ebedf0;cursor:pointer}
-  .hcell.peak{box-shadow:inset 0 0 0 2px rgba(255,255,255,.95)}
+  .hcell.peak{box-shadow:inset 0 -3px 0 rgba(255,255,255,.95)}
 
   /* bars */
   .charts{display:flex;gap:40px;flex-wrap:wrap}
