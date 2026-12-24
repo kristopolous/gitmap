@@ -27,6 +27,12 @@ header('Content-Type: text/html; charset=utf-8');
 header('X-Content-Type-Options: nosniff');
 if (function_exists('set_time_limit')) { @set_time_limit(CLONE_TIMEOUT + LOG_TIMEOUT + 30); }
 
+$page = isset($_GET['page']) && is_string($_GET['page']) ? $_GET['page'] : '';
+if ($page === 'privacy' || $page === 'terms') {
+    echo legal_page($page);
+    exit;
+}
+
 $url = isset($_GET['url']) && is_string($_GET['url']) ? trim($_GET['url']) : '';
 if ($url === '' && isset($_SERVER['PATH_INFO']) && is_string($_SERVER['PATH_INFO'])) {
     $url = trim(ltrim($_SERVER['PATH_INFO'], '/'));          // /index.php/github.com/owner/repo
@@ -338,6 +344,7 @@ function form_page(?string $error): string {
   input[type=text]:focus{outline:2px solid var(--accent);outline-offset:-1px;background:#fff}
   button{padding:10px 18px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
   button:hover{filter:brightness(1.12)}
+  a{color:var(--accent)}
   .err{background:#ffebe9;border:1px solid rgba(255,129,130,.4);color:#cf222e;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:18px;line-height:1.5}
   .note{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.65}
   code{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:11px}
@@ -365,10 +372,140 @@ function form_page(?string $error): string {
   });
   </script>
   <p class="note">The server does a blobless clone (<code>--filter=blob:none --no-checkout</code>) — commit metadata only, no project files. Public repos only; results are cached for 10 minutes.</p>
+  <p class="note"><a href="__BASE__/?page=privacy">Privacy policy</a> · <a href="__BASE__/?page=terms">Terms of use</a></p>
 </div>
 </body>
 </html>
 HTML);
+}
+
+/** Privacy policy / terms of use, rendered in the same voice as the app. */
+function legal_page(string $kind): string {
+    $title = $kind === 'privacy' ? 'Privacy policy' : 'Terms of use';
+    $body = $kind === 'privacy' ? privacy_body() : terms_body();
+    return str_replace(['__TITLE__', '__BASE__', '__BODY__'],
+        [e($title), e(base_url()), $body],
+        <<<'HTML'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ · gitmap</title>
+<style>
+  :root{--fg:#1f2328;--muted:#656d76;--border:#d1d9e0;--card:#f6f8fa;--accent:#1a7f37;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--fg);background:#fff;display:flex;justify-content:center}
+  .wrap{max-width:720px;width:100%;padding:48px 24px 64px;line-height:1.65;font-size:14px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 28px;font-size:13px}
+  h2{font-size:16px;margin:28px 0 8px}
+  a{color:var(--accent)}
+  code{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:12px}
+  ul{padding-left:22px}
+  li{margin-bottom:8px}
+  .back{display:inline-block;margin-top:36px;font-size:13px}
+  footer{color:var(--muted);font-size:12px;border-top:1px solid var(--border);padding-top:12px;margin-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>__TITLE__</h1>
+  <p class="sub">gitmap · last updated December 24, 2026</p>
+  __BODY__
+  <a class="back" href="__BASE__/">← back to gitmap</a>
+  <footer>gitmap is MIT-licensed — <a href="https://github.com/kristopolous/gitmap">source</a></footer>
+</div>
+</body>
+</html>
+HTML);
+}
+
+function privacy_body(): string {
+    return <<<'HTML'
+<h2>The short version</h2>
+<p>gitmap charts when work happens in a public git repository. It does not
+collect personal information, set cookies, or track you.</p>
+
+<h2>What happens when you use it</h2>
+<ul>
+<li>You submit a repository URL. The server runs a blobless clone of that
+repository into a temporary directory and reads commit dates from
+<code>git log</code>.</li>
+<li>Only commit metadata is read, and only aggregated into counts by day,
+hour, and weekday. Author names, email addresses, commit messages, and file
+contents are never read, stored, or displayed.</li>
+<li>The temporary clone is deleted as soon as the chart is generated.</li>
+<li>Results are cached on the server for about 10 minutes so repeat requests
+don't re-clone. The cache holds the URL you submitted and the aggregated
+counts — nothing else — and entries expire on their own.</li>
+<li>Like any web server, the host may record your IP address and the
+requested URL in standard access logs. That data isn't used for anything
+here, and requests aren't otherwise associated with individuals.</li>
+</ul>
+
+<h2>Cookies and analytics</h2>
+<p>None. The app sets no cookies, includes no analytics or tracking scripts,
+and loads no external resources — the chart page is fully self-contained.</p>
+
+<h2>Third parties</h2>
+<p>The repository you chart is served by its own host (usually GitHub).
+Your interaction with that host is governed by its terms and privacy
+policy, not this one.</p>
+
+<h2>Changes</h2>
+<p>This policy may be updated as the app changes; the
+<a href="https://github.com/kristopolous/gitmap">repository history</a> shows
+every revision. Questions: open an issue there.</p>
+HTML;
+}
+
+function terms_body(): string {
+    return <<<'HTML'
+<h2>The short version</h2>
+<p>gitmap is a free, MIT-licensed tool, provided as-is. Be reasonable, chart
+public repositories, and don't break it.</p>
+
+<h2>The service</h2>
+<p>gitmap generates charts of commit activity from the metadata of public
+git repositories. It is offered free of charge, "as is" and "as available",
+with the disclaimers below.</p>
+
+<h2>Acceptable use</h2>
+<ul>
+<li><strong>Public repositories only.</strong> The service has no credentials
+and will not reach private or restricted repositories; requests aimed at
+internal or private network addresses are refused.</li>
+<li><strong>Be reasonable.</strong> Don't hammer the service with automated
+requests beyond what a person browsing would generate. Excessive use may be
+rate-limited or blocked.</li>
+<li><strong>Lawful use only.</strong> Don't use the service to facilitate
+anything unlawful.</li>
+</ul>
+
+<h2>Content and accuracy</h2>
+<ul>
+<li>Charts are derived from git metadata published by repository owners.
+That data belongs to them and to the authors who created it.</li>
+<li>Commit dates and times come from each author's own clock and timezone.
+gitmap does not correct, verify, or guarantee their accuracy.</li>
+<li>No promise is made that the service is correct, complete, or available
+at any given time.</li>
+</ul>
+
+<h2>Warranty and liability</h2>
+<p>The software is licensed under the MIT license (see the
+<a href="https://github.com/kristopolous/gitmap/blob/main/LICENSE">LICENSE</a>).
+To the maximum extent permitted by applicable law, the author disclaims all
+warranties, express or implied, and is not liable for any damages — direct,
+indirect, incidental, or consequential — arising from use of, or inability
+to use, the service.</p>
+
+<h2>Changes and termination</h2>
+<p>The service may change or stop at any time without notice. These terms may
+be updated; continued use after a change constitutes acceptance. Questions:
+open an issue in the repository.</p>
+HTML;
 }
 
 function template(): string {
@@ -478,7 +615,7 @@ function template(): string {
     <p class="hint" id="hgNote" hidden style="margin-top:10px"></p>
   </section>
 
-  <footer>Generated from <code>git log</code> · hover anything for details · <a href="__BASE__/">chart another repo</a> · <a href="https://github.com/kristopolous/gitmap">source</a>, MIT license</footer>
+  <footer>Generated from <code>git log</code> · hover anything for details · <a href="__BASE__/">chart another repo</a> · <a href="__BASE__/?page=privacy">privacy</a> · <a href="__BASE__/?page=terms">terms</a> · <a href="https://github.com/kristopolous/gitmap">source</a>, MIT license</footer>
 </div>
 <div class="tip" id="tip"></div>
 
