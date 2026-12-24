@@ -1,0 +1,603 @@
+<?php
+declare(strict_types=1);
+/**
+ * commit-chart — one-file "when does the work happen?" chart.
+ *
+ * User submits a git URL -> we do a blobless clone
+ *   git clone --filter=blob:none --no-checkout <url>
+ * (commit metadata only, no project files), read `git log`, and render an
+ * interactive HTML chart: contribution calendar + day-by-hour heatmap.
+ *
+ * Requirements: PHP 8.0+, the `git` binary on the server, proc_open enabled.
+ * Deploy by uploading this single file to any PHP host.
+ */
+
+// ------------------------------------------------------------------ config
+
+const CLONE_TIMEOUT = 120;      // seconds allowed for git clone
+const LOG_TIMEOUT   = 30;       // seconds allowed for git log
+const CACHE_TTL     = 600;      // cache results per URL this many seconds (0 = off)
+const MAX_COMMITS   = 300000;   // refuse absurdly large histories
+const BLOCK_PRIVATE = true;     // SSRF guard: refuse internal/private addresses
+const GRID_MAX_DAYS = 1500;     // hour-grid rows rendered (most recent N days)
+
+// ------------------------------------------------------------------ dispatch
+
+header('Content-Type: text/html; charset=utf-8');
+header('X-Content-Type-Options: nosniff');
+if (function_exists('set_time_limit')) { @set_time_limit(CLONE_TIMEOUT + LOG_TIMEOUT + 30); }
+
+$url = isset($_GET['url']) && is_string($_GET['url']) ? trim($_GET['url']) : '';
+
+if ($url === '') {
+    echo form_page(null);
+    exit;
+}
+
+$verr = validate_url($url);
+if ($verr !== null) {
+    echo form_page($verr);
+    exit;
+}
+
+try {
+    $data = fetch_chart_data($url);
+    echo chart_page($data, repo_label($url));
+} catch (RuntimeException $ex) {
+    echo form_page($ex->getMessage());
+}
+
+// ------------------------------------------------------------------ helpers
+
+function e(?string $s): string {
+    return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+}
+
+/** Returns an error message, or null if the URL is acceptable. */
+function validate_url(string $url): ?string {
+    if ($url === '' || strlen($url) > 2000) return 'Please enter a repository URL.';
+    if ($url[0] === '-')                    return 'Invalid URL.';
+
+    $schemeOk = preg_match('#^(https?|git|ssh)://[A-Za-z0-9._~%/@:+-]+$#i', $url)
+             || preg_match('#^[A-Za-z0-9._+-]+@[A-Za-z0-9._-]+:[A-Za-z0-9._/-]+$#', $url); // git@host:path
+    if (!$schemeOk) {
+        return 'Only https://, http://, git://, ssh:// or git@host:path URLs are supported.';
+    }
+
+    if (BLOCK_PRIVATE) {
+        $host = '';
+        if (preg_match('#^[A-Za-z0-9._+-]+@([A-Za-z0-9._-]+):#', $url, $m)) {
+            $host = $m[1];                                   // git@host:path
+        } elseif (preg_match('#^(?:https?|git|ssh)://(?:[^@/]*@)?([A-Za-z0-9._-]+)#i', $url, $m)) {
+            $host = $m[1];                                   // scheme://user@host/...
+        }
+        if ($host !== '' && !preg_match('/^\d{1,3}(\.\d{1,3}){3}$/', $host)) {
+            $ips = gethostbynamel($host);                   // best-effort SSRF guard
+            if ($ips !== false) {
+                foreach ($ips as $ip) {
+                    if (!filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                        return 'Refusing to clone from internal/private addresses.';
+                    }
+                }
+            }
+        } elseif ($host !== '' && !filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+            return 'Refusing to clone from internal/private addresses.';
+        }
+    }
+    return null;
+}
+
+/** "https://github.com/owner/repo.git" -> "owner/repo" */
+function repo_label(string $url): string {
+    $u = preg_replace('#^(?:https?|git|ssh)://#', '', $url);
+    $u = preg_replace('#^[^@/]+@#', '', $u);                // drop user@
+    $u = preg_replace('#^([A-Za-z0-9._-]+):#', '$1/', $u);  // host:path -> host/path
+    $u = preg_replace('#\.git$#i', '', $u);
+    $parts = array_values(array_filter(explode('/', $u), fn($p) => $p !== ''));
+    $n = count($parts);
+    return $n >= 2 ? implode('/', array_slice($parts, -2)) : ($parts[0] ?? $url);
+}
+
+/** Run a command without a shell (array argv). Returns [exitCode, stdout, stderr]. */
+function run(array $cmd, int $timeout): array {
+    $proc = @proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($proc)) {
+        return [-1, '', 'could not start git (is proc_open disabled on this host?)'];
+    }
+    stream_set_blocking($pipes[1], false);
+    stream_set_blocking($pipes[2], false);
+    $out = ''; $err = ''; $t0 = microtime(true); $st = [];
+    while (true) {
+        $c = stream_get_contents($pipes[1]); if ($c !== false && $c !== '') $out .= $c;
+        $c = stream_get_contents($pipes[2]); if ($c !== false && $c !== '') $err .= $c;
+        $st = proc_get_status($proc);
+        if (!$st['running']) break;
+        if (microtime(true) - $t0 > $timeout) {
+            proc_terminate($proc, 9);
+            usleep(100000);
+            $c = stream_get_contents($pipes[1]); if ($c !== false && $c !== '') $out .= $c;
+            $c = stream_get_contents($pipes[2]); if ($c !== false && $c !== '') $err .= $c;
+            fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
+            return [-1, $out, "timed out after {$timeout}s"];
+        }
+        usleep(20000);
+    }
+    $c = stream_get_contents($pipes[1]); if ($c !== false && $c !== '') $out .= $c;
+    $c = stream_get_contents($pipes[2]); if ($c !== false && $c !== '') $err .= $c;
+    fclose($pipes[1]); fclose($pipes[2]); proc_close($proc);
+    return [(int)($st['exitcode'] ?? -1), $out, $err];
+}
+
+function git_env(): array {
+    // putenv() so the child inherits them (proc_open env would replace everything)
+    putenv('GIT_TERMINAL_PROMPT=0');                        // never prompt for credentials
+    putenv('GIT_SSH_COMMAND=ssh -oBatchMode=yes -oStrictHostKeyChecking=accept-new');
+    putenv('GIT_LFS_SKIP_SMUDGE=1');
+    return [];
+}
+
+function rrmdir(string $dir): void {
+    if (!is_dir($dir)) return;
+    foreach (scandir($dir) ?: [] as $item) {
+        if ($item === '.' || $item === '..') continue;
+        $path = $dir . '/' . $item;
+        is_dir($path) && !is_link($path) ? rrmdir($path) : @unlink($path);
+    }
+    @rmdir($dir);
+}
+
+function cache_path(string $url): ?string {
+    static $dir;
+    if ($dir === null) {
+        $dir = __DIR__ . '/.chart-cache';
+        if (!is_dir($dir) && !@mkdir($dir, 0o777, true)) {
+            $dir = sys_get_temp_dir() . '/commit-chart-cache';
+            if (!is_dir($dir) && !@mkdir($dir, 0o777, true)) return null;
+        }
+    }
+    return $dir . '/' . sha1($url) . '.json';
+}
+
+function tidy_err(string $err): string {
+    $err = trim(preg_replace('/\s+/', ' ', strip_tags($err)) ?? '');
+    if (strlen($err) <= 300) return $err;
+    // UTF-8-safe truncation without mbstring: cut at 300 bytes, then drop the
+    // last character entirely if it was sliced mid-sequence.
+    $cut = substr($err, 0, 300);
+    $i = strlen($cut) - 1;
+    while ($i >= 0 && (ord($cut[$i]) & 0xC0) === 0x80) $i--;   // walk back over continuation bytes
+    if ($i < 0) return '…';
+    $b = ord($cut[$i]);
+    $len = $b < 0x80 ? 1 : ($b >= 0xF0 ? 4 : ($b >= 0xE0 ? 3 : 2)); // expected length of this char
+    if ($i + $len !== strlen($cut)) $cut = substr($cut, 0, $i);     // incomplete -> drop it
+    return $cut . '…';
+}
+
+/** Clone (blobless), read the log, aggregate. Returns ['dates'=>[], 'cells'=>[]]. */
+function fetch_chart_data(string $url): array {
+    if (CACHE_TTL > 0) {
+        $cf = cache_path($url);
+        if ($cf !== null && is_file($cf) && filemtime($cf) > time() - CACHE_TTL) {
+            $c = json_decode((string)@file_get_contents($cf), true);
+            if (is_array($c) && isset($c['dates'], $c['cells'])) return $c;
+        }
+    }
+
+    git_env();
+    $tmp = sys_get_temp_dir() . '/cc-' . bin2hex(random_bytes(8));
+    try {
+        [$code, , $err] = run(['git', 'clone', '--filter=blob:none', '--no-checkout',
+                               '--single-branch', '--quiet', '--', $url, $tmp], CLONE_TIMEOUT);
+        if ($code !== 0) {
+            $msg = tidy_err($err);
+            if (stripos($msg, 'could not read Username') !== false
+                || stripos($msg, 'not found') !== false
+                || stripos($msg, 'repository') !== false) {
+                throw new RuntimeException('Could not clone that repository — is it public? ' . $msg);
+            }
+            throw new RuntimeException('Clone failed: ' . $msg);
+        }
+
+        [$code, $log, $err2] = run(['git', '-C', $tmp, 'log',
+                                    '--pretty=format:%ad', '--date=format:%Y-%m-%d %H'], LOG_TIMEOUT);
+        if ($code !== 0) {
+            throw new RuntimeException(str_contains($err2, 'any commits')
+                ? 'That repository has no commits.'
+                : 'Could not read the commit log: ' . tidy_err($err2));
+        }
+    } finally {
+        rrmdir($tmp);
+    }
+
+    $data = aggregate_log($log);
+
+    if (CACHE_TTL > 0) {
+        $cf = cache_path($url);
+        if ($cf !== null) @file_put_contents($cf, json_encode($data), LOCK_EX);
+    }
+    return $data;
+}
+
+/** Parse "YYYY-MM-DD HH" lines into contiguous day list + [dayIdx, hour, count] cells. */
+function aggregate_log(string $log): array {
+    $counts = []; $dates = [];
+    foreach (preg_split('/\R/', trim($log)) ?: [] as $line) {
+        if ($line === '') continue;
+        $sp = strrpos($line, ' ');
+        if ($sp === false) continue;
+        $d = substr($line, 0, $sp);
+        $h = (int)substr($line, $sp + 1);
+        $counts[$d . '|' . $h] = ($counts[$d . '|' . $h] ?? 0) + 1;
+        $dates[$d] = true;
+    }
+    if (!$counts) throw new RuntimeException('That repository has no commits.');
+
+    $total = array_sum($counts);
+    if ($total > MAX_COMMITS) {
+        throw new RuntimeException(number_format($total) . ' commits is too many to chart (cap: '
+            . number_format(MAX_COMMITS) . ').');
+    }
+
+    $dates = array_keys($dates);
+    sort($dates);
+    $start = strtotime($dates[0] . ' 00:00:00 UTC');
+    $end   = strtotime($dates[count($dates) - 1] . ' 00:00:00 UTC');
+    $all = [];
+    for ($t = $start; $t <= $end; $t += 86400) $all[] = gmdate('Y-m-d', $t);
+
+    $idx = array_flip($all);
+    $cells = [];
+    foreach ($counts as $k => $c) {
+        [$d, $h] = explode('|', $k);
+        $cells[] = [(int)$idx[$d], (int)$h, $c];
+    }
+    usort($cells, fn($a, $b) => $a[0] <=> $b[0] ?: $a[1] <=> $b[1]);
+
+    return ['dates' => $all, 'cells' => $cells];
+}
+// ------------------------------------------------------------------ pages
+
+function chart_page(array $data, string $label): string {
+    return str_replace(
+        ['__TITLE__', '__REPO__', '__GRIDMAX__', '__DATES__', '__CELLS__'],
+        [
+            e($label),
+            json_encode($label, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
+            (string)GRID_MAX_DAYS,
+            json_encode(array_values($data['dates'])),
+            json_encode(array_values($data['cells'])),
+        ],
+        template()
+    );
+}
+
+function form_page(?string $error): string {
+    return str_replace('__ERR__',
+        $error !== null ? '<div class="err">' . e($error) . '</div>' : '',
+        <<<'HTML'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Commit activity</title>
+<style>
+  :root{--fg:#1f2328;--muted:#656d76;--border:#d1d9e0;--card:#f6f8fa;--accent:#1a7f37;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--fg);background:#fff;display:flex;justify-content:center}
+  .wrap{max-width:600px;width:100%;padding:72px 24px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 28px;font-size:14px;line-height:1.55}
+  form{display:flex;gap:8px}
+  input[type=url]{flex:1;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--card);color:var(--fg)}
+  input[type=url]:focus{outline:2px solid var(--accent);outline-offset:-1px;background:#fff}
+  button{padding:10px 18px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
+  button:hover{filter:brightness(1.12)}
+  .err{background:#ffebe9;border:1px solid rgba(255,129,130,.4);color:#cf222e;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:18px;line-height:1.5}
+  .note{color:var(--muted);font-size:12px;margin-top:20px;line-height:1.65}
+  code{background:var(--card);border:1px solid var(--border);border-radius:4px;padding:1px 5px;font-size:11px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Commit activity</h1>
+  <p class="sub">Paste a git repository URL and get an interactive chart of when the work happens — a contribution calendar plus a day-by-hour heatmap.</p>
+  __ERR__
+  <form method="get" action=".">
+    <input type="url" name="url" placeholder="https://github.com/owner/repo" required autofocus>
+    <button type="submit">Chart it</button>
+  </form>
+  <p class="note">The server does a blobless clone (<code>--filter=blob:none --no-checkout</code>) — commit metadata only, no project files. Public repos only; results are cached for 10 minutes.</p>
+</div>
+</body>
+</html>
+HTML);
+}
+
+function template(): string {
+    return <<<'HTML'
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__ · commit activity</title>
+<style>
+  :root{--fg:#1f2328;--muted:#656d76;--border:#d1d9e0;--card:#f6f8fa;--accent:#1a7f37;}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--fg);background:#fff}
+  .wrap{max-width:1080px;margin:0 auto;padding:32px 24px 64px}
+  h1{font-size:24px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 24px;font-size:14px}
+  .stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:40px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 16px;min-width:150px}
+  .card .v{font-size:20px;font-weight:700}
+  .card .k{font-size:12px;color:var(--muted)}
+  section{margin-bottom:48px}
+  h2{font-size:16px;margin:0 0 4px}
+  .hint{color:var(--muted);font-size:13px;margin:0 0 14px}
+
+  /* calendar */
+  .cal{display:flex;gap:10px}
+  .cal-days{display:grid;grid-template-rows:repeat(7,15px);gap:3px;margin-top:21px;font-size:10px;color:var(--muted)}
+  .cal-days span{line-height:15px}
+  .cal-weeks{display:flex;gap:3px;flex:1;min-width:0;overflow-x:auto;padding-bottom:6px}
+  .week{display:grid;grid-template-rows:18px repeat(7,15px);gap:3px}
+  .month{font-size:10px;color:var(--muted)}
+  .cell{width:15px;height:15px;border-radius:3px;background:#ebedf0;cursor:pointer}
+  .cell.empty{visibility:hidden}
+  .cell.sel{outline:2px solid var(--fg);outline-offset:1px}
+  .legend{display:flex;align-items:center;gap:4px;margin-top:10px;font-size:11px;color:var(--muted)}
+  .legend .cell{cursor:default}
+
+  /* hour grid */
+  .hg-head,.hg-row{display:flex;align-items:center;gap:10px}
+  .hg-label{width:92px;flex:none;font-size:11px;color:var(--muted);text-align:right;padding-right:2px}
+  .hg-cells{flex:1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
+  .hg-head .hg-cells{margin-bottom:4px}
+  .hg-head span{font-size:9px;color:var(--muted);text-align:center}
+  .hg-row{margin-bottom:2px;border-radius:6px;padding:1px 0}
+  .hg-row.sel{background:#eaf7ee}
+  .hg-row.sel .hg-label{color:var(--accent);font-weight:600}
+  .hcell{height:18px;border-radius:3px;background:#ebedf0;cursor:pointer}
+  .hcell.peak{box-shadow:inset 0 0 0 2px rgba(255,255,255,.95)}
+
+  /* bars */
+  .charts{display:flex;gap:40px;flex-wrap:wrap}
+  .chart-hour{flex:2;min-width:440px}
+  .chart-dow{flex:1;min-width:260px}
+  .bars{display:flex;align-items:flex-end;gap:2px;height:150px;border-bottom:1px solid var(--border)}
+  .bar{flex:1;border-radius:2px 2px 0 0;background:var(--accent);min-height:1px;cursor:pointer}
+  .xlabels{display:flex;gap:2px;margin-top:4px}
+  .xlabels span{flex:1;font-size:9px;color:var(--muted);text-align:center}
+  .dowbars .bar{border-radius:4px 4px 0 0}
+  .dowval{font-size:11px;font-weight:600;text-align:center;margin-bottom:2px}
+
+  .tip{position:fixed;z-index:10;background:#1f2328;color:#fff;padding:6px 10px;border-radius:6px;
+       font-size:12px;pointer-events:none;opacity:0;transition:opacity .08s;white-space:nowrap;line-height:1.5}
+  footer{color:var(--muted);font-size:12px;border-top:1px solid var(--border);padding-top:12px}
+  footer a{color:var(--accent)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Commit activity</h1>
+  <p class="sub" id="sub"></p>
+  <div class="stats" id="stats"></div>
+
+  <section>
+    <h2>Calendar</h2>
+    <p class="hint">Each square is a day, darker = more commits. Click a day to jump to its hour-by-hour row below.</p>
+    <div class="cal">
+      <div class="cal-days"><span>Mon</span><span></span><span>Wed</span><span></span><span>Fri</span><span></span><span>Sun</span></div>
+      <div class="cal-weeks" id="calWeeks"></div>
+    </div>
+    <div class="legend">Less
+      <span class="cell" style="background:#ebedf0"></span>
+      <span class="cell" style="background:#9be9a8"></span>
+      <span class="cell" style="background:#40c463"></span>
+      <span class="cell" style="background:#30a14e"></span>
+      <span class="cell" style="background:#216e39"></span> More
+    </div>
+  </section>
+
+  <section>
+    <h2>Hour by hour</h2>
+    <p class="hint">One row per day, one column per hour (local time). The white ring marks each day's busiest hour.</p>
+    <div id="hourGrid"></div>
+    <p class="hint" id="hgNote" hidden style="margin-top:10px"></p>
+  </section>
+
+  <section>
+    <h2>Totals</h2>
+    <div class="charts">
+      <div class="chart-hour"><h2 style="font-size:14px">By hour of day</h2><div class="bars" id="hourBars"></div><div class="xlabels" id="hourX"></div></div>
+      <div class="chart-dow"><h2 style="font-size:14px">By weekday</h2><div class="bars dowbars" id="dowBars"></div><div class="xlabels" id="dowX"></div></div>
+    </div>
+  </section>
+
+  <footer>Generated from <code>git log</code> · hover anything for details · <a href=".">chart another repo</a></footer>
+</div>
+<div class="tip" id="tip"></div>
+
+<script>
+const DATES = __DATES__;   // every day in range, ISO strings
+const CELLS = __CELLS__;   // [dateIndex, hour, count]
+const REPO = __REPO__;
+const GRID_MAX_DAYS = __GRIDMAX__;
+
+// ---------- data prep ----------
+const byDate = DATES.map((iso, i) => ({ iso, i, total: 0, hours: new Array(24).fill(0), peak: -1 }));
+for (const [di, h, c] of CELLS) { const d = byDate[di]; d.total += c; d.hours[h] += c; }
+let maxCell = 1;
+byDate.forEach(d => {
+  let m = -1;
+  d.hours.forEach((v, h) => { if (v > m) { m = v; d.peak = h; } });
+  if (m > maxCell) maxCell = m;
+});
+const hourTotals = new Array(24).fill(0);
+const dowTotals = new Array(7).fill(0);
+byDate.forEach(d => {
+  const dow = (new Date(+d.iso.slice(0,4), +d.iso.slice(5,7)-1, +d.iso.slice(8,10))).getDay(); // 0=Sun
+  d.dow = (dow + 6) % 7; // 0=Mon
+  dowTotals[d.dow] += d.total;
+  d.hours.forEach((v, h) => hourTotals[h] += v);
+});
+const totalCommits = CELLS.reduce((s, c) => s + c[2], 0);
+const activeDays = byDate.filter(d => d.total > 0).length;
+
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+function el(tag, cls, parent) { const e = document.createElement(tag); if (cls) e.className = cls; if (parent) parent.appendChild(e); return e; }
+const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const DAYS = ["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+function parseISO(iso) { return new Date(+iso.slice(0,4), +iso.slice(5,7)-1, +iso.slice(8,10)); }
+function fmtShort(d) { return MONTHS[d.getMonth()] + " " + d.getDate(); }
+function fmtLong(d) { return DAYS[(d.getDay()+6)%7] + ", " + fmtShort(d) + ", " + d.getFullYear(); }
+
+const STOPS = [[235,237,240],[155,233,168],[64,196,99],[48,161,78],[33,110,57]];
+function heat(c) {
+  if (!c) return "#ebedf0";
+  const t = Math.pow(c / maxCell, 0.45);
+  const x = t * (STOPS.length - 1);
+  const i = Math.min(STOPS.length - 2, Math.floor(x));
+  const f = x - i;
+  const col = STOPS[i].map((v, k) => Math.round(v + (STOPS[i+1][k] - v) * f));
+  return `rgb(${col[0]},${col[1]},${col[2]})`;
+}
+
+// tooltip
+const tip = $("tip");
+function showTip(html, x, y) {
+  tip.innerHTML = html;
+  tip.style.opacity = 1;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let left = x + 14, top = y - h - 10;
+  if (left + w > innerWidth - 8) left = x - w - 14;
+  if (top < 8) top = y + 18;
+  tip.style.left = left + "px";
+  tip.style.top = top + "px";
+}
+function hideTip() { tip.style.opacity = 0; }
+function bindTip(node, htmlFn) {
+  node.addEventListener("mousemove", e => showTip(htmlFn(), e.clientX, e.clientY));
+  node.addEventListener("mouseleave", hideTip);
+}
+
+// ---------- stats cards ----------
+$("sub").textContent = (REPO ? REPO + " · " : "") + `${fmtShort(parseISO(DATES[0]))} – ${fmtShort(parseISO(DATES[DATES.length-1]))}, ${DATES[0].slice(0,4)} · local time`;
+const busiest = byDate.reduce((a, b) => (b.total > a.total ? b : a));
+const peakHourIdx = hourTotals.indexOf(Math.max(...hourTotals));
+const activeHours = CELLS.length; // each entry is a distinct (day, hour) with ≥1 commit
+const stats = [
+  [totalCommits.toLocaleString(), "commits"],
+  [`${activeDays} / ${DATES.length}`, "active days"],
+  [activeHours.toLocaleString(), `active hours · ${(activeHours / (DATES.length * 24) * 100).toFixed(1)}% of all`],
+  [(activeHours / activeDays).toFixed(1), `hours per active day · ${DAYS[byDate.reduce((a,b)=>(b.hours.filter(h=>h>0).length>a.hours.filter(h=>h>0).length?b:a)).dow]} max`],
+  [fmtShort(parseISO(busiest.iso)) + " (" + DAYS[busiest.dow] + ")", `busiest day · ${busiest.total}`],
+  [String(peakHourIdx).padStart(2,"0") + ":00", `peak hour · ${hourTotals[peakHourIdx]} commits`],
+  [(totalCommits / DATES.length).toFixed(1), "commits per day"],
+];
+for (const [v, k] of stats) {
+  const c = el("div", "card", $("stats"));
+  el("div", "v", c).textContent = v;
+  el("div", "k", c).textContent = k;
+}
+
+// ---------- calendar ----------
+const minD = parseISO(DATES[0]), maxD = parseISO(DATES[DATES.length-1]);
+const gridStart = new Date(minD); gridStart.setDate(gridStart.getDate() - ((gridStart.getDay()+6)%7)); // Monday
+const nWeeks = Math.floor((maxD - gridStart) / 86400000 / 7) + 1;
+let prevMonth = -1;
+for (let w = 0; w < nWeeks; w++) {
+  const col = el("div", "week", $("calWeeks"));
+  const mon = new Date(gridStart); mon.setDate(mon.getDate() + w * 7);
+  const mlabel = el("span", "month", col);
+  if (mon.getMonth() !== prevMonth) { mlabel.textContent = MONTHS[mon.getMonth()]; prevMonth = mon.getMonth(); }
+  for (let dow = 0; dow < 7; dow++) {
+    const d = new Date(gridStart); d.setDate(d.getDate() + w * 7 + dow);
+    const iso = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+    const di = DATES.indexOf(iso);
+    const cell = el("div", "cell" + (di < 0 ? " empty" : ""), col);
+    if (di >= 0) {
+      const rec = byDate[di];
+      cell.style.background = heat(rec.total);
+      bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${rec.total} commit${rec.total===1?"":"s"}` +
+        (rec.total ? `<br>busiest hour: ${String(rec.peak).padStart(2,"0")}:00` : ""));
+      cell.addEventListener("click", () => selectDay(di, cell));
+    }
+  }
+}
+
+// ---------- hour grid ----------
+const hg = $("hourGrid");
+const head = el("div", "hg-head", hg);
+el("span", "hg-label", head);
+const hcells = el("div", "hg-cells", head);
+for (let h = 0; h < 24; h++) { const s = el("span", "", hcells); s.textContent = String(h).padStart(2, "0"); }
+
+let selectedRow = null, selectedCell = null;
+function selectDay(di, calCell) {
+  const row = document.getElementById("hgrow-" + di);
+  if (!row) return; // day is outside the rendered window (very long histories)
+  document.querySelectorAll(".hg-row.sel").forEach(r => r.classList.remove("sel"));
+  if (selectedCell) selectedCell.classList.remove("sel");
+  if (selectedRow === di) { selectedRow = null; return; }
+  selectedRow = di;
+  row.classList.add("sel");
+  calCell.classList.add("sel");
+  selectedCell = calCell;
+  row.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+let gridDays = byDate;
+if (DATES.length > GRID_MAX_DAYS) {
+  gridDays = byDate.slice(-GRID_MAX_DAYS);
+  const note = $("hgNote");
+  note.hidden = false;
+  note.textContent = `Showing the most recent ${GRID_MAX_DAYS} of ${DATES.length} days — stats above cover everything.`;
+}
+
+gridDays.forEach(rec => {
+  const d = parseISO(rec.iso);
+  const row = el("div", "hg-row", hg);
+  row.id = "hgrow-" + rec.i;
+  el("span", "hg-label", row).textContent = `${fmtShort(d)} · ${DAYS[rec.dow]}`;
+  const cells = el("div", "hg-cells", row);
+  for (let h = 0; h < 24; h++) {
+    const c = rec.hours[h];
+    const cell = el("div", "hcell" + (h === rec.peak && c > 0 ? " peak" : ""), cells);
+    cell.style.background = heat(c);
+    bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${String(h).padStart(2,"0")}:00–${String((h+1)%24).padStart(2,"0")}:00 — ${c} commit${c===1?"":"s"}`);
+  }
+});
+
+// ---------- bar charts ----------
+function drawBars(container, xcontainer, values, labels, labelEvery) {
+  const max = Math.max(...values);
+  values.forEach((v, i) => {
+    const bar = el("div", "bar", container);
+    bar.style.height = Math.max(1, (v / max) * 100) + "%";
+    bar.style.background = heat(v);
+    bindTip(bar, () => `<b>${labels[i]}</b><br>${v} commit${v===1?"":"s"} (${(v/totalCommits*100).toFixed(1)}%)`);
+  });
+  values.forEach((_, i) => {
+    const s = el("span", "", xcontainer);
+    s.textContent = (i % labelEvery === 0) ? labels[i] : "";
+  });
+}
+const hourLabels = hourTotals.map((_, h) => String(h).padStart(2, "0"));
+drawBars($("hourBars"), $("hourX"), hourTotals, hourLabels, 3);
+
+const dowLabels = DAYS;
+drawBars($("dowBars"), $("dowX"), dowTotals, dowLabels, 1);
+// add counts above each weekday bar via a second pass (simple: prepend value row)
+const valRow = el("div", "xlabels", null);
+valRow.style.marginBottom = "-2px";
+dowTotals.forEach(v => { const s = el("span", "", valRow); s.textContent = v; s.style.fontWeight = "600"; s.style.color = "#1f2328"; });
+$("dowBars").before(valRow);
+</script>
+</body>
+</html>
+HTML;
+}
