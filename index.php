@@ -340,7 +340,7 @@ function form_page(?string $error): string {
   *{box-sizing:border-box}
   body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--fg);background:#fff;display:flex;justify-content:center}
   .wrap{max-width:600px;width:100%;padding:72px 24px}
-  h1{font-family:'Fjalla One',-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:400;font-size:28px;margin:0 0 4px}
+  h1{font-family:'Fjalla One',-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:400;font-size:28px;margin:0 0 4px;color:var(--accent)}
   .sub{color:var(--muted);margin:0 0 28px;font-size:14px;line-height:1.55}
   form{display:flex;gap:8px}
   input[type=text]{flex:1;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--card);color:var(--fg)}
