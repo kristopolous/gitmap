@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 /**
- * commit-chart — one-file "when does the work happen?" chart.
+ * commit-chart: one-file "when does the work happen?" chart.
  *
  * User submits a git URL -> we do a blobless clone
  *   git clone --filter=blob:none --no-checkout <url>
@@ -236,7 +236,7 @@ function fetch_chart_data(string $url): array {
             if (stripos($msg, 'could not read Username') !== false
                 || stripos($msg, 'not found') !== false
                 || stripos($msg, 'repository') !== false) {
-                throw new RuntimeException('Could not clone that repository — is it public? ' . $msg);
+                throw new RuntimeException('Could not clone that repository. Is it public? ' . $msg);
             }
             throw new RuntimeException('Clone failed: ' . $msg);
         }
@@ -326,11 +326,11 @@ function form_page(?string $error): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Commit activity</title>
+<title>gitmap</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="gitmap">
-<meta property="og:title" content="Commit activity">
-<meta property="og:description" content="Paste a git repository URL and get an interactive chart of when the work happens — a contribution calendar plus a day-by-hour heatmap.">
+<meta property="og:title" content="gitmap">
+<meta property="og:description" content="Paste a git repository URL and get an interactive chart of when the work happens: a contribution calendar plus a day-by-hour heatmap.">
 <meta property="og:url" content="__OGURL__">
 <style>
   :root{--fg:#1f2328;--muted:#656d76;--border:#d1d9e0;--card:#f6f8fa;--accent:#1a7f37;}
@@ -352,8 +352,8 @@ function form_page(?string $error): string {
 </head>
 <body>
 <div class="wrap">
-  <h1>Commit activity</h1>
-  <p class="sub">Paste a git repository URL and get an interactive chart of when the work happens — a contribution calendar plus a day-by-hour heatmap.</p>
+  <h1>gitmap</h1>
+  <p class="sub">Paste a git repository URL and get an interactive chart of when the work happens: a contribution calendar plus a day-by-hour heatmap.</p>
   __ERR__
   <form method="get" action="__BASE__/" id="f">
     <input type="text" name="url" placeholder="github.com/owner/repo" required autofocus>
@@ -371,8 +371,8 @@ function form_page(?string $error): string {
     location.href = "__BASE__/" + m[1];
   });
   </script>
-  <p class="note">The server does a blobless clone (<code>--filter=blob:none --no-checkout</code>) — commit metadata only, no project files. Public repos only; results are cached for 10 minutes.</p>
-  <p class="note"><a href="__BASE__/?page=privacy">Privacy policy</a> · <a href="__BASE__/?page=terms">Terms of use</a></p>
+  <p class="note">The server does a blobless clone (<code>--filter=blob:none --no-checkout</code>), so only commit metadata is fetched, no project files. Public repos only; results are cached for 10 minutes.</p>
+  <p class="note"><a href="__BASE__/?page=privacy">Privacy policy</a> · <a href="__BASE__/?page=terms">Terms of use</a> · <a href="https://github.com/kristopolous/gitmap">Source</a></p>
 </div>
 </body>
 </html>
@@ -414,7 +414,7 @@ function legal_page(string $kind): string {
   <p class="sub">gitmap · last updated December 24, 2026</p>
   __BODY__
   <a class="back" href="__BASE__/">← back to gitmap</a>
-  <footer>gitmap is MIT-licensed — <a href="https://github.com/kristopolous/gitmap">source</a></footer>
+  <footer>gitmap is MIT-licensed · <a href="https://github.com/kristopolous/gitmap">source</a></footer>
 </div>
 </body>
 </html>
@@ -438,7 +438,7 @@ contents are never read, stored, or displayed.</li>
 <li>The temporary clone is deleted as soon as the chart is generated.</li>
 <li>Results are cached on the server for about 10 minutes so repeat requests
 don't re-clone. The cache holds the URL you submitted and the aggregated
-counts — nothing else — and entries expire on their own.</li>
+counts, nothing else, and entries expire on their own.</li>
 <li>Like any web server, the host may record your IP address and the
 requested URL in standard access logs. That data isn't used for anything
 here, and requests aren't otherwise associated with individuals.</li>
@@ -446,7 +446,7 @@ here, and requests aren't otherwise associated with individuals.</li>
 
 <h2>Cookies and analytics</h2>
 <p>None. The app sets no cookies, includes no analytics or tracking scripts,
-and loads no external resources — the chart page is fully self-contained.</p>
+and loads no external resources; the chart page is fully self-contained.</p>
 
 <h2>Third parties</h2>
 <p>The repository you chart is served by its own host (usually GitHub).
@@ -497,8 +497,8 @@ at any given time.</li>
 <p>The software is licensed under the MIT license (see the
 <a href="https://github.com/kristopolous/gitmap/blob/main/LICENSE">LICENSE</a>).
 To the maximum extent permitted by applicable law, the author disclaims all
-warranties, express or implied, and is not liable for any damages — direct,
-indirect, incidental, or consequential — arising from use of, or inability
+warranties, express or implied, and is not liable for any damages (direct,
+indirect, incidental, or consequential) arising from use of, or inability
 to use, the service.</p>
 
 <h2>Changes and termination</h2>
@@ -515,10 +515,10 @@ function template(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__TITLE__ · commit activity</title>
+<title>__TITLE__ · gitmap</title>
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="gitmap">
-<meta property="og:title" content="__TITLE__ · commit activity">
+<meta property="og:title" content="__TITLE__ · gitmap">
 <meta property="og:description" content="__OGDESC__">
 <meta property="og:url" content="__OGURL__">
 <style>
@@ -527,6 +527,10 @@ function template(): string {
   body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--fg);background:#fff}
   .wrap{max-width:1080px;margin:0 auto;padding:32px 24px 64px}
   h1{font-size:24px;margin:0 0 4px}
+  .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 28px}
+  .brand{font-size:18px;font-weight:700;color:var(--accent);text-decoration:none}
+  .share{padding:6px 13px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--fg);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+  .share:hover{border-color:var(--accent);color:var(--accent)}
   .sub{color:var(--muted);margin:0 0 24px;font-size:14px}
   .stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:40px}
   .card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 16px;min-width:150px}
@@ -580,7 +584,11 @@ function template(): string {
 </head>
 <body>
 <div class="wrap">
-  <h1>Commit activity</h1>
+  <header class="top">
+    <a class="brand" href="__BASE__/">gitmap</a>
+    <button class="share" id="shareBtn" type="button">Share</button>
+  </header>
+  <h1>__TITLE__</h1>
   <p class="sub" id="sub"></p>
   <div class="stats" id="stats"></div>
 
@@ -684,7 +692,23 @@ function bindTip(node, htmlFn) {
 }
 
 // ---------- stats cards ----------
-$("sub").textContent = (REPO ? REPO + " · " : "") + `${fmtShort(parseISO(DATES[0]))} – ${fmtShort(parseISO(DATES[DATES.length-1]))}, ${DATES[0].slice(0,4)} · local time`;
+$("sub").textContent = `${fmtShort(parseISO(DATES[0]))} – ${fmtShort(parseISO(DATES[DATES.length-1]))}, ${DATES[0].slice(0,4)} · local time`;
+
+// ---------- share ----------
+$("shareBtn").addEventListener("click", async function () {
+  const btn = this;
+  const data = { title: REPO + " · gitmap", url: location.href };
+  if (navigator.share) {
+    try { await navigator.share(data); return; } catch (e) { /* dismissed; fall through to copy */ }
+  }
+  try {
+    await navigator.clipboard.writeText(location.href);
+    btn.textContent = "Link copied";
+    setTimeout(() => { btn.textContent = "Share"; }, 1600);
+  } catch (e) {
+    window.prompt("Copy this link:", location.href);
+  }
+});
 const busiest = byDate.reduce((a, b) => (b.total > a.total ? b : a));
 const peakHourIdx = hourTotals.indexOf(Math.max(...hourTotals));
 const activeHours = CELLS.length; // each entry is a distinct (day, hour) with ≥1 commit
@@ -754,7 +778,7 @@ if (DATES.length > GRID_MAX_DAYS) {
   gridDays = byDate.slice(-GRID_MAX_DAYS);
   const note = $("hgNote");
   note.hidden = false;
-  note.textContent = `Showing the most recent ${GRID_MAX_DAYS} of ${DATES.length} days — stats above cover everything.`;
+  note.textContent = `Showing the most recent ${GRID_MAX_DAYS} of ${DATES.length} days. Stats above cover everything.`;
 }
 
 gridDays.forEach(rec => {
@@ -767,7 +791,7 @@ gridDays.forEach(rec => {
     const c = rec.hours[h];
     const cell = el("div", "hcell" + (h === rec.peak && c > 0 ? " peak" : ""), cells);
     cell.style.background = heat(c);
-    bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${String(h).padStart(2,"0")}:00–${String((h+1)%24).padStart(2,"0")}:00 — ${c} commit${c===1?"":"s"}`);
+    bindTip(cell, () => `<b>${fmtLong(d)}</b><br>${String(h).padStart(2,"0")}:00–${String((h+1)%24).padStart(2,"0")}:00 · ${c} commit${c===1?"":"s"}`);
   }
 });
 
