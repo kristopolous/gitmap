@@ -90,6 +90,10 @@ Constants at the top of `index.php`:
 The privacy policy and terms of use are built into the app itself:
 `?page=privacy` and `?page=terms`, linked from the footer and the form.
 
+## Disclosure
+
+Written mostly with Muse-Glimmer-1.5.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
