@@ -478,7 +478,7 @@ function template(): string {
     <p class="hint" id="hgNote" hidden style="margin-top:10px"></p>
   </section>
 
-  <footer>Generated from <code>git log</code> · hover anything for details · <a href="__BASE__/">chart another repo</a></footer>
+  <footer>Generated from <code>git log</code> · hover anything for details · <a href="__BASE__/">chart another repo</a> · <a href="https://github.com/kristopolous/gitmap">source</a>, MIT license</footer>
 </div>
 <div class="tip" id="tip"></div>
 
