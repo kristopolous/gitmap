@@ -1,0 +1,6 @@
+# Pretty URLs: /gitmap/github.com/owner/repo -> index.php?url=github.com/owner/repo
+# The ?url= query form keeps working on any host; this just makes links readable.
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.+)$ index.php?url=$1 [L,QSA]

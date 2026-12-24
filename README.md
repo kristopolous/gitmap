@@ -9,7 +9,16 @@ dependencies beyond PHP and git.
 
 Open `index.php` and paste a URL, or link directly to a result:
 
-    https://your.host/?url=https://github.com/owner/repo
+    https://your.host/gitmap/github.com/owner/repo
+
+Links look like the repo path itself — the schema is stripped from the URL
+and reattached server-side. The older query form keeps working too:
+
+    https://your.host/gitmap/?url=https://github.com/owner/repo
+
+Pretty paths need the bundled `.htaccess` (Apache). On nginx or other
+servers, the `?url=` form works everywhere, and `index.php/<repo-url>`
+works wherever PATH_INFO is enabled.
 
 The server does a blobless clone:
 
@@ -26,7 +35,8 @@ and the result is cached for 10 minutes per URL.
 - a writable temp directory (and, ideally, a writable directory next to
   `index.php` for the result cache; falls back to the system temp dir)
 
-That's it. Deploy by uploading the single `index.php` file.
+That's it. Deploy by uploading `index.php` (plus the `.htaccess` if you
+want pretty paths; without it the `?url=` form still works).
 
 ## What you get
 

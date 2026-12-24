@@ -28,6 +28,13 @@ header('X-Content-Type-Options: nosniff');
 if (function_exists('set_time_limit')) { @set_time_limit(CLONE_TIMEOUT + LOG_TIMEOUT + 30); }
 
 $url = isset($_GET['url']) && is_string($_GET['url']) ? trim($_GET['url']) : '';
+if ($url === '' && isset($_SERVER['PATH_INFO']) && is_string($_SERVER['PATH_INFO'])) {
+    $url = trim(ltrim($_SERVER['PATH_INFO'], '/'));          // /index.php/github.com/owner/repo
+}
+if ($url !== '' && !preg_match('#^(https?|git|ssh)://#i', $url) && !str_starts_with($url, 'git@')) {
+    // pretty form: github.com/owner/repo (schema stripped in the link)
+    $url = 'https://' . preg_replace('#^([A-Za-z0-9._-]+):#', '$1/', ltrim($url, '/'));
+}
 
 if ($url === '') {
     echo form_page(null);
@@ -42,7 +49,7 @@ if ($verr !== null) {
 
 try {
     $data = fetch_chart_data($url);
-    echo chart_page($data, repo_label($url));
+    echo chart_page($data, repo_label($url), $url);
 } catch (RuntimeException $ex) {
     echo form_page($ex->getMessage());
 }
@@ -51,6 +58,36 @@ try {
 
 function e(?string $s): string {
     return htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+}
+
+/** scheme://host + the directory this script lives in. */
+function base_url(): string {
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $host = $_SERVER['HTTP_HOST'] ?? ($_SERVER['SERVER_NAME'] ?? 'localhost');
+    $dir = rtrim(dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php'), '/');
+    return ($https ? 'https' : 'http') . '://' . $host . $dir;
+}
+
+/** Pretty path-style URL: /gitmap/github.com/owner/repo (schema stripped). */
+function pretty_url(string $repo): string {
+    return base_url() . '/' . preg_replace('#^(?:https?|git|ssh)://#i', '', $repo);
+}
+
+/** "1,532 commits · 191 active days · Feb 9 – Dec 23, 2026" */
+function og_description(array $data): string {
+    $total = 0; $active = [];
+    foreach ($data['cells'] as $c) { $total += $c[2]; $active[$c[0]] = true; }
+    $dates = array_values($data['dates']); $n = count($dates);
+    $f = fn(string $iso) => (new DateTime($iso . ' 12:00:00', new DateTimeZone('UTC')))->format('M j');
+    $y0 = substr($dates[0], 0, 4);
+    $y1 = substr($dates[$n - 1], 0, 4);
+    if ($y0 === $y1) {
+        $range = $f($dates[0]) . ($n > 1 ? ' – ' . $f($dates[$n - 1]) : '') . ', ' . $y0;
+    } else {
+        $range = $f($dates[0]) . ', ' . $y0 . ' – ' . $f($dates[$n - 1]) . ', ' . $y1;
+    }
+    return number_format($total) . ' commits · ' . count($active) . ' active days · ' . $range;
 }
 
 /** Returns an error message, or null if the URL is acceptable. */
@@ -257,23 +294,26 @@ function aggregate_log(string $log): array {
 }
 // ------------------------------------------------------------------ pages
 
-function chart_page(array $data, string $label): string {
+function chart_page(array $data, string $label, string $url): string {
     return str_replace(
-        ['__TITLE__', '__REPO__', '__GRIDMAX__', '__DATES__', '__CELLS__'],
+        ['__TITLE__', '__REPO__', '__GRIDMAX__', '__DATES__', '__CELLS__', '__OGDESC__', '__OGURL__', '__BASE__'],
         [
             e($label),
             json_encode($label, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
             (string)GRID_MAX_DAYS,
             json_encode(array_values($data['dates'])),
             json_encode(array_values($data['cells'])),
+            e(og_description($data)),
+            e(pretty_url($url)),
+            e(base_url()),
         ],
         template()
     );
 }
 
 function form_page(?string $error): string {
-    return str_replace('__ERR__',
-        $error !== null ? '<div class="err">' . e($error) . '</div>' : '',
+    return str_replace(['__ERR__', '__OGURL__', '__BASE__'],
+        [$error !== null ? '<div class="err">' . e($error) . '</div>' : '', e(base_url()), e(base_url())],
         <<<'HTML'
 <!DOCTYPE html>
 <html lang="en">
@@ -281,6 +321,11 @@ function form_page(?string $error): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Commit activity</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="gitmap">
+<meta property="og:title" content="Commit activity">
+<meta property="og:description" content="Paste a git repository URL and get an interactive chart of when the work happens — a contribution calendar plus a day-by-hour heatmap.">
+<meta property="og:url" content="__OGURL__">
 <style>
   :root{--fg:#1f2328;--muted:#656d76;--border:#d1d9e0;--card:#f6f8fa;--accent:#1a7f37;}
   *{box-sizing:border-box}
@@ -289,8 +334,8 @@ function form_page(?string $error): string {
   h1{font-size:24px;margin:0 0 4px}
   .sub{color:var(--muted);margin:0 0 28px;font-size:14px;line-height:1.55}
   form{display:flex;gap:8px}
-  input[type=url]{flex:1;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--card);color:var(--fg)}
-  input[type=url]:focus{outline:2px solid var(--accent);outline-offset:-1px;background:#fff}
+  input[type=text]{flex:1;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--card);color:var(--fg)}
+  input[type=text]:focus{outline:2px solid var(--accent);outline-offset:-1px;background:#fff}
   button{padding:10px 18px;border:0;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:600;cursor:pointer}
   button:hover{filter:brightness(1.12)}
   .err{background:#ffebe9;border:1px solid rgba(255,129,130,.4);color:#cf222e;padding:10px 14px;border-radius:8px;font-size:13px;margin-bottom:18px;line-height:1.5}
@@ -303,10 +348,22 @@ function form_page(?string $error): string {
   <h1>Commit activity</h1>
   <p class="sub">Paste a git repository URL and get an interactive chart of when the work happens — a contribution calendar plus a day-by-hour heatmap.</p>
   __ERR__
-  <form method="get" action=".">
-    <input type="url" name="url" placeholder="https://github.com/owner/repo" required autofocus>
+  <form method="get" action="__BASE__/" id="f">
+    <input type="text" name="url" placeholder="github.com/owner/repo" required autofocus>
     <button type="submit">Chart it</button>
   </form>
+  <script>
+  // http(s) URLs go to the pretty path (/gitmap/github.com/owner/repo) instead of
+  // an encoded ?url=. Anything else (git@, ssh://, git://) uses the plain GET form.
+  document.getElementById("f").addEventListener("submit", function (ev) {
+    var v = this.elements.url.value.trim();
+    if (!v) return;
+    var m = v.match(/^https?:\/\/(.+)$/i);
+    if (!m) return;
+    ev.preventDefault();
+    location.href = "__BASE__/" + m[1];
+  });
+  </script>
   <p class="note">The server does a blobless clone (<code>--filter=blob:none --no-checkout</code>) — commit metadata only, no project files. Public repos only; results are cached for 10 minutes.</p>
 </div>
 </body>
@@ -322,6 +379,11 @@ function template(): string {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__ · commit activity</title>
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="gitmap">
+<meta property="og:title" content="__TITLE__ · commit activity">
+<meta property="og:description" content="__OGDESC__">
+<meta property="og:url" content="__OGURL__">
 <style>
   :root{--fg:#1f2328;--muted:#656d76;--border:#d1d9e0;--card:#f6f8fa;--accent:#1a7f37;}
   *{box-sizing:border-box}
@@ -416,7 +478,7 @@ function template(): string {
     </div>
   </section>
 
-  <footer>Generated from <code>git log</code> · hover anything for details · <a href=".">chart another repo</a></footer>
+  <footer>Generated from <code>git log</code> · hover anything for details · <a href="__BASE__/">chart another repo</a></footer>
 </div>
 <div class="tip" id="tip"></div>
 
