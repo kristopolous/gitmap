@@ -16,7 +16,7 @@ declare(strict_types=1);
 
 const CLONE_TIMEOUT = 120;      // seconds allowed for git clone
 const LOG_TIMEOUT   = 30;       // seconds allowed for git log
-const CACHE_TTL     = 600;      // cache results per URL this many seconds (0 = off)
+const CACHE_TTL     = 7200;     // cache results per URL this many seconds (0 = off)
 const MAX_COMMITS   = 300000;   // refuse absurdly large histories
 const BLOCK_PRIVATE = true;     // SSRF guard: refuse internal/private addresses
 const GRID_MAX_DAYS = 1500;     // hour-grid rows rendered (most recent N days)
@@ -394,7 +394,7 @@ function form_page(?string $error): string {
     location.href = "__BASE__/" + m[1];
   });
   </script>
-  <p class="note">The server does a blobless clone (<code>--filter=blob:none --no-checkout</code>), so only commit metadata is fetched, no project files. Public repos only; results are cached for 10 minutes.</p>
+  <p class="note">The server does a blobless clone (<code>--filter=blob:none --no-checkout</code>), so only commit metadata is fetched, no project files. Public repos only; results are cached for 2 hours.</p>
   <p class="note"><a href="__BASE__/?page=privacy">Privacy policy</a> · <a href="__BASE__/?page=terms">Terms of use</a> · <a href="https://github.com/kristopolous/gitmap">Source</a></p>
 </div>
 </body>
@@ -459,7 +459,7 @@ repository into a temporary directory and reads commit dates from
 hour, and weekday. Author names, email addresses, commit messages, and file
 contents are never read, stored, or displayed.</li>
 <li>The temporary clone is deleted as soon as the chart is generated.</li>
-<li>Results are cached on the server for about 10 minutes so repeat requests
+<li>results are cached on the server for 2 hours so repeat requests
 don't re-clone. The cache holds the URL you submitted and the aggregated
 counts, nothing else, and entries expire on their own.</li>
 <li>Like any web server, the host may record your IP address and the

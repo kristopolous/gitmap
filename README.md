@@ -26,7 +26,7 @@ The server does a blobless clone:
 
 so only commit metadata is downloaded (a few hundred KB to a few MB); no
 project files ever hit the disk. The clone is parsed with `git log`, deleted,
-and the result is cached for 10 minutes per URL.
+and the result is cached for 2 hours per URL.
 
 ## Requirements
 
@@ -66,7 +66,7 @@ Constants at the top of `index.php`:
 |-----------------|----------|------------------------------------------------|
 | `CLONE_TIMEOUT` | 120      | seconds allowed for `git clone`                |
 | `LOG_TIMEOUT`   | 30       | seconds allowed for `git log`                  |
-| `CACHE_TTL`     | 600      | seconds a result stays cached (0 disables)     |
+| `CACHE_TTL`     | 7200     | seconds a result stays cached (0 disables)     |
 | `MAX_COMMITS`   | 300000   | refuse histories larger than this              |
 | `BLOCK_PRIVATE` | true     | SSRF guard: refuse internal/private addresses  |
 | `GRID_MAX_DAYS` | 1500     | hour-grid rows rendered (most recent N days)   |
