@@ -464,18 +464,18 @@ function template(): string {
   </section>
 
   <section>
-    <h2>Hour by hour</h2>
-    <p class="hint">One row per day, one column per hour (local time). The white ring marks each day's busiest hour.</p>
-    <div id="hourGrid"></div>
-    <p class="hint" id="hgNote" hidden style="margin-top:10px"></p>
-  </section>
-
-  <section>
     <h2>Totals</h2>
     <div class="charts">
       <div class="chart-hour"><h2 style="font-size:14px">By hour of day</h2><div class="bars" id="hourBars"></div><div class="xlabels" id="hourX"></div></div>
       <div class="chart-dow"><h2 style="font-size:14px">By weekday</h2><div class="bars dowbars" id="dowBars"></div><div class="xlabels" id="dowX"></div></div>
     </div>
+  </section>
+
+  <section>
+    <h2>Hour by hour</h2>
+    <p class="hint">One row per day, one column per hour (local time). The white ring marks each day's busiest hour.</p>
+    <div id="hourGrid"></div>
+    <p class="hint" id="hgNote" hidden style="margin-top:10px"></p>
   </section>
 
   <footer>Generated from <code>git log</code> · hover anything for details · <a href="__BASE__/">chart another repo</a></footer>
