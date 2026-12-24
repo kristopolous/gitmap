@@ -572,7 +572,8 @@ function template(): string {
   #hourGrid{overflow-x:auto;padding-bottom:4px}
   .hg-head,.hg-row{display:flex;align-items:center;gap:10px;min-width:560px}
   .hg-label{width:92px;flex:none;font-size:11px;color:var(--muted);text-align:right;padding-right:2px;
-            position:sticky;left:0;background:#fff;z-index:1}
+            position:sticky;left:0;background:#fff;z-index:1;
+            align-self:stretch;display:flex;align-items:center;justify-content:flex-end}
   .hg-cells{flex:1;display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
   .hg-head .hg-cells{margin-bottom:4px}
   .hg-head span{font-size:9px;color:var(--muted);text-align:center}
