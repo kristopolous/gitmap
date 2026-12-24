@@ -326,10 +326,13 @@ function form_page(?string $error): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gitmap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fjalla+One&display=swap" rel="stylesheet">
+<title>GitMap</title>
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="gitmap">
-<meta property="og:title" content="gitmap">
+<meta property="og:site_name" content="GitMap">
+<meta property="og:title" content="GitMap">
 <meta property="og:description" content="Paste a git repository URL and get an interactive chart of when the work happens: a contribution calendar plus a day-by-hour heatmap.">
 <meta property="og:url" content="__OGURL__">
 <style>
@@ -337,7 +340,7 @@ function form_page(?string $error): string {
   *{box-sizing:border-box}
   body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--fg);background:#fff;display:flex;justify-content:center}
   .wrap{max-width:600px;width:100%;padding:72px 24px}
-  h1{font-size:24px;margin:0 0 4px}
+  h1{font-family:'Fjalla One',-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:400;font-size:28px;margin:0 0 4px}
   .sub{color:var(--muted);margin:0 0 28px;font-size:14px;line-height:1.55}
   form{display:flex;gap:8px}
   input[type=text]{flex:1;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;background:var(--card);color:var(--fg)}
@@ -352,7 +355,7 @@ function form_page(?string $error): string {
 </head>
 <body>
 <div class="wrap">
-  <h1>gitmap</h1>
+  <h1>GitMap</h1>
   <p class="sub">Paste a git repository URL and get an interactive chart of when the work happens: a contribution calendar plus a day-by-hour heatmap.</p>
   __ERR__
   <form method="get" action="__BASE__/" id="f">
@@ -391,7 +394,7 @@ function legal_page(string $kind): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__TITLE__ · gitmap</title>
+<title>__TITLE__ · GitMap</title>
 <style>
   :root{--fg:#1f2328;--muted:#656d76;--border:#d1d9e0;--card:#f6f8fa;--accent:#1a7f37;}
   *{box-sizing:border-box}
@@ -411,10 +414,10 @@ function legal_page(string $kind): string {
 <body>
 <div class="wrap">
   <h1>__TITLE__</h1>
-  <p class="sub">gitmap · last updated December 24, 2026</p>
+  <p class="sub">GitMap · last updated December 24, 2026</p>
   __BODY__
-  <a class="back" href="__BASE__/">← back to gitmap</a>
-  <footer>gitmap is MIT-licensed · <a href="https://github.com/kristopolous/gitmap">source</a></footer>
+  <a class="back" href="__BASE__/">← back to GitMap</a>
+  <footer>GitMap is MIT-licensed · <a href="https://github.com/kristopolous/gitmap">source</a></footer>
 </div>
 </body>
 </html>
@@ -424,7 +427,7 @@ HTML);
 function privacy_body(): string {
     return <<<'HTML'
 <h2>The short version</h2>
-<p>gitmap charts when work happens in a public git repository. It does not
+<p>GitMap charts when work happens in a public git repository. It does not
 collect personal information, set cookies, or track you.</p>
 
 <h2>What happens when you use it</h2>
@@ -444,9 +447,11 @@ requested URL in standard access logs. That data isn't used for anything
 here, and requests aren't otherwise associated with individuals.</li>
 </ul>
 
-<h2>Cookies and analytics</h2>
-<p>None. The app sets no cookies, includes no analytics or tracking scripts,
-and loads no external resources; the chart page is fully self-contained.</p>
+<h2>Cookies, analytics, external resources</h2>
+<p>The app sets no cookies and includes no analytics or tracking scripts.
+The one external resource it loads is the Fjalla One display font from
+Google Fonts; that request reaches Google's servers and is governed by
+their privacy policy. Everything else on the page is self-contained.</p>
 
 <h2>Third parties</h2>
 <p>The repository you chart is served by its own host (usually GitHub).
@@ -463,11 +468,11 @@ HTML;
 function terms_body(): string {
     return <<<'HTML'
 <h2>The short version</h2>
-<p>gitmap is a free, MIT-licensed tool, provided as-is. Be reasonable, chart
+<p>GitMap is a free, MIT-licensed tool, provided as-is. Be reasonable, chart
 public repositories, and don't break it.</p>
 
 <h2>The service</h2>
-<p>gitmap generates charts of commit activity from the metadata of public
+<p>GitMap generates charts of commit activity from the metadata of public
 git repositories. It is offered free of charge, "as is" and "as available",
 with the disclaimers below.</p>
 
@@ -488,7 +493,7 @@ anything unlawful.</li>
 <li>Charts are derived from git metadata published by repository owners.
 That data belongs to them and to the authors who created it.</li>
 <li>Commit dates and times come from each author's own clock and timezone.
-gitmap does not correct, verify, or guarantee their accuracy.</li>
+GitMap does not correct, verify, or guarantee their accuracy.</li>
 <li>No promise is made that the service is correct, complete, or available
 at any given time.</li>
 </ul>
@@ -515,10 +520,13 @@ function template(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>__TITLE__ · gitmap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fjalla+One&display=swap" rel="stylesheet">
+<title>__TITLE__ · GitMap</title>
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="gitmap">
-<meta property="og:title" content="__TITLE__ · gitmap">
+<meta property="og:site_name" content="GitMap">
+<meta property="og:title" content="__TITLE__ · GitMap">
 <meta property="og:description" content="__OGDESC__">
 <meta property="og:url" content="__OGURL__">
 <style>
@@ -528,7 +536,7 @@ function template(): string {
   .wrap{max-width:1080px;margin:0 auto;padding:32px 24px 64px}
   h1{font-size:24px;margin:0 0 4px}
   .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 28px}
-  .brand{font-size:18px;font-weight:700;color:var(--accent);text-decoration:none}
+  .brand{font-family:'Fjalla One',-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:400;font-size:20px;color:var(--accent);text-decoration:none}
   .share{padding:6px 13px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--fg);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
   .share:hover{border-color:var(--accent);color:var(--accent)}
   .sub{color:var(--muted);margin:0 0 24px;font-size:14px}
@@ -585,7 +593,7 @@ function template(): string {
 <body>
 <div class="wrap">
   <header class="top">
-    <a class="brand" href="__BASE__/">gitmap</a>
+    <a class="brand" href="__BASE__/">GitMap</a>
     <button class="share" id="shareBtn" type="button">Share</button>
   </header>
   <h1>__TITLE__</h1>
@@ -697,7 +705,7 @@ $("sub").textContent = `${fmtShort(parseISO(DATES[0]))} – ${fmtShort(parseISO(
 // ---------- share ----------
 $("shareBtn").addEventListener("click", async function () {
   const btn = this;
-  const data = { title: REPO + " · gitmap", url: location.href };
+  const data = { title: REPO + " · GitMap", url: location.href };
   if (navigator.share) {
     try { await navigator.share(data); return; } catch (e) { /* dismissed; fall through to copy */ }
   }
