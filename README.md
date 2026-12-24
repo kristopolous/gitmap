@@ -74,6 +74,14 @@ Constants at the top of `index.php`:
   nothing to inject.
 - Charts use author dates in each commit's own timezone ("local time").
 
+## Community
+
+- [CONTRIBUTING.md](CONTRIBUTING.md) — how to report bugs, suggest features, and send pull requests
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — Contributor Covenant
+
+The privacy policy and terms of use are built into the app itself:
+`?page=privacy` and `?page=terms`, linked from the footer and the form.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
