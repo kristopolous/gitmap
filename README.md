@@ -46,12 +46,14 @@ want pretty paths; without it the `?url=` form still works).
 - **Contribution calendar**: one square per day, darker = more commits;
   click a day to jump to its hour-by-hour row
 - **Hour-by-hour heatmap**: one row per day, one column per hour
-  (author-local time); a white ring marks each day's busiest hour
+  (author-local time)
 - **Totals**: commits by hour of day and by weekday
 - **Year chips**: repos spanning multiple years get a year switcher with
   per-year commit counts; the stats, calendar, and charts all follow the
   selection, and the chosen year is kept in the URL hash so shares reopen
   on it
+- **Refresh**: each chart page has a Refresh link (`?refresh=1`) that
+  re-fetches from the repository, skipping the cache and overwriting it
 
 Long histories are handled gracefully: year chips split the view by year,
 the calendar scrolls horizontally, and the "All" hour grid renders the most

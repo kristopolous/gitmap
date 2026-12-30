@@ -54,7 +54,7 @@ if ($verr !== null) {
 }
 
 try {
-    $data = fetch_chart_data($url);
+    $data = fetch_chart_data($url, isset($_GET['refresh']) && $_GET['refresh'] !== '0');
     echo chart_page($data, repo_label($url), $url);
 } catch (RuntimeException $ex) {
     echo form_page($ex->getMessage());
@@ -217,8 +217,8 @@ function tidy_err(string $err): string {
 }
 
 /** Clone (blobless), read the log, aggregate. Returns dates, cells, and distinct-author counts. */
-function fetch_chart_data(string $url): array {
-    if (CACHE_TTL > 0) {
+function fetch_chart_data(string $url, bool $force = false): array {
+    if (CACHE_TTL > 0 && !$force) {
         $cf = cache_path($url);
         if ($cf !== null && is_file($cf) && filemtime($cf) > time() - CACHE_TTL) {
             $c = json_decode((string)@file_get_contents($cf), true);
@@ -313,7 +313,7 @@ function aggregate_log(string $log): array {
 
 function chart_page(array $data, string $label, string $url): string {
     return str_replace(
-        ['__TITLE__', '__REPO__', '__GRIDMAX__', '__DATES__', '__CELLS__', '__AUTHORS__', '__OGDESC__', '__OGURL__', '__BASE__'],
+        ['__TITLE__', '__REPO__', '__GRIDMAX__', '__DATES__', '__CELLS__', '__AUTHORS__', '__OGDESC__', '__OGURL__', '__REFRESH__', '__BASE__'],
         [
             e($label),
             json_encode($label, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT),
@@ -323,6 +323,7 @@ function chart_page(array $data, string $label, string $url): string {
             json_encode(['all' => (int)($data['authorsAll'] ?? 0), 'years' => (object)($data['authors'] ?? [])]),
             e(og_description($data)),
             e(pretty_url($url)),
+            e(pretty_url($url) . '?refresh=1'),
             e(base_url()),
         ],
         template()
@@ -558,6 +559,8 @@ function template(): string {
   .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 28px}
   .brand{font-family:'Fjalla One',-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;font-weight:400;font-size:20px;color:var(--accent);text-decoration:none}
   .share{padding:6px 13px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--fg);font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+  .topbtns{display:flex;gap:8px}
+  a.share{text-decoration:none;display:inline-block}
   .share:hover{border-color:var(--accent);color:var(--accent)}
   .sub{color:var(--muted);margin:0 0 24px;font-size:14px}
   .stats{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:40px}
@@ -629,7 +632,10 @@ function template(): string {
 <div class="wrap">
   <header class="top">
     <a class="brand" href="__BASE__/">GitMap</a>
-    <button class="share" id="shareBtn" type="button">Share</button>
+    <div class="topbtns">
+      <a class="share" id="refreshLink" href="__REFRESH__" title="Re-fetch from the repository, skipping the cache">Refresh</a>
+      <button class="share" id="shareBtn" type="button">Share</button>
+    </div>
   </header>
   <h1>__TITLE__</h1>
   <p class="sub" id="sub"></p>
@@ -777,7 +783,8 @@ function renderSub(days) {
     : `${fmtShort(parseISO(first))}, ${fy} – ${fmtShort(parseISO(last))}, ${ly}`) + " · local time";
 }
 
-// ---------- share ----------
+// ---------- share / refresh ----------
+if (location.hash) $("refreshLink").href += location.hash; // keep the selected year on refresh
 $("shareBtn").addEventListener("click", async function () {
   const btn = this;
   const data = { title: REPO + " · GitMap", url: location.href };
